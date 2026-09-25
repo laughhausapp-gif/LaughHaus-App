@@ -1,98 +1,216 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  StatusBar,
+  Dimensions,
+  Platform,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { resolveAsset } from '../data/assets';
+import { TAGLINE } from '../data/brand';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const HAS_VISITED_KEY = 'laughhaus.has_visited';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+export default function SplashScreen() {
+  const insets = useSafeAreaInsets();
+  const topPadding = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
-}
 
-export default function HomeScreen() {
+  const handleSignUp = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    router.push('/signup' as any);
+  };
+
+  const handleLogin = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    router.push('/login' as any);
+  };
+
+  const handleGuest = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    AsyncStorage.setItem(HAS_VISITED_KEY, 'true').catch(() => {});
+    router.replace('/(tabs)');
+  };
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+      {/* Background Smiling Photo (3 Friends Laughing) */}
+      <Image
+        source={resolveAsset('LaughHaus_Fun.png')}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        contentPosition={{ top: '30%', left: '50%' }}
+      />
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+      {/* Subtle Dark Overlay */}
+      <View style={styles.overlay} />
 
-        {Platform.OS === 'web' && <WebBadge />}
+      {/* Top Rounded Curved Shield behind logo & title */}
+      <View style={styles.topCurvedShield} />
+
+      <SafeAreaView style={[styles.safeArea, { paddingTop: topPadding }]} edges={['left', 'right', 'bottom']}>
+        <View style={styles.content}>
+          {/* Logo & Welcome text */}
+          <View style={styles.heroSection}>
+            <Image
+              source={resolveAsset('logo')}
+              style={styles.logo}
+              contentFit="contain"
+            />
+            <Text style={styles.title}>Welcome to LaughHaus</Text>
+            <Text style={styles.tagline}>{TAGLINE}</Text>
+            <Text style={styles.description}>
+              Watch, create and share fun moments or videos that make you smile. Have fun!
+            </Text>
+          </View>
+
+          {/* Action Buttons: Sign Up, Login, Continue as Guest */}
+          <View style={styles.btnStack}>
+            {/* Sign Up */}
+            <Pressable
+              onPress={handleSignUp}
+              style={({ pressed }) => [
+                styles.btn,
+                styles.signUpBtn,
+                pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
+              ]}
+            >
+              <Text style={styles.btnText}>Sign Up</Text>
+            </Pressable>
+
+            {/* Login */}
+            <Pressable
+              onPress={handleLogin}
+              style={({ pressed }) => [
+                styles.btn,
+                styles.loginBtn,
+                pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
+              ]}
+            >
+              <Text style={styles.btnText}>Login</Text>
+            </Pressable>
+
+            {/* Continue as Guest */}
+            <Pressable
+              onPress={handleGuest}
+              style={({ pressed }) => [
+                styles.btn,
+                styles.guestBtn,
+                pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
+              ]}
+            >
+              <Text style={styles.btnText}>Continue as Guest</Text>
+            </Pressable>
+          </View>
+        </View>
       </SafeAreaView>
-    </ThemedView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
+    backgroundColor: '#111111',
+  },
+  overlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.38)',
+  },
+  topCurvedShield: {
+    position: 'absolute',
+    top: -100,
+    left: -SCREEN_WIDTH * 0.2,
+    right: -SCREEN_WIDTH * 0.2,
+    height: 350,
+    borderBottomLeftRadius: SCREEN_WIDTH * 0.7,
+    borderBottomRightRadius: SCREEN_WIDTH * 0.7,
+    backgroundColor: 'rgba(0, 0, 0, 0.48)',
   },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+  },
+  content: {
+    flex: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    paddingTop: 32,
+    paddingBottom: 28,
   },
   heroSection: {
     alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    paddingTop: 16,
+  },
+  logo: {
+    width: 100,
+    height: 100,
+    marginBottom: 16,
   },
   title: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#ffffff',
     textAlign: 'center',
+    letterSpacing: -0.5,
   },
-  code: {
-    textTransform: 'uppercase',
+  tagline: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FF3045',
+    textAlign: 'center',
+    marginTop: 6,
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  description: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: 'rgba(255, 255, 255, 0.85)',
+    textAlign: 'center',
+    marginTop: 12,
+    maxWidth: 320,
+  },
+  btnStack: {
+    width: '100%',
+    gap: 12,
+  },
+  btn: {
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  signUpBtn: {
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.5)',
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+  },
+  loginBtn: {
+    backgroundColor: '#E51B2B',
+    shadowColor: '#E51B2B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  guestBtn: {
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: 'transparent',
   },
 });

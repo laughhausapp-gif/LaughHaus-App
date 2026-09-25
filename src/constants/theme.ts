@@ -1,40 +1,53 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
- */
-
-import '@/global.css';
-
 import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    text: '#000000',
+    bg: '#ffffff',
+    surface: '#f7f7f8',
+    surface2: '#eeeef0',
+    brand: '#e51b2b',
+    brandStrong: '#b51222',
+    brandSoft: '#fdeaec',
+    accent: '#f5c542',
+    ink: '#111111',
+    muted: '#6b7280',
+    line: '#e5e7eb',
+    overlay: 'rgba(17, 17, 17, 0.55)',
+    // Backwards-compatible aliases
+    text: '#111111',
     background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    backgroundElement: '#f7f7f8',
+    backgroundSelected: '#eeeef0',
+    textSecondary: '#6b7280',
   },
   dark: {
+    bg: '#0b0b0f',
+    surface: '#18181d',
+    surface2: '#212128',
+    brand: '#ff3045',
+    brandStrong: '#e51b2b',
+    brandSoft: '#2a1114',
+    accent: '#ffd54a',
+    ink: '#ffffff',
+    muted: '#a1a1aa',
+    line: '#27272a',
+    overlay: 'rgba(0, 0, 0, 0.6)',
+    // Backwards-compatible aliases
     text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    background: '#0b0b0f',
+    backgroundElement: '#18181d',
+    backgroundSelected: '#212128',
+    textSecondary: '#a1a1aa',
   },
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type ThemeColor = keyof typeof Colors.light;
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {
@@ -44,10 +57,10 @@ export const Fonts = Platform.select({
     mono: 'monospace',
   },
   web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
+    sans: 'Inter, system-ui, sans-serif',
+    serif: 'Georgia, serif',
+    rounded: 'SF Pro Rounded, sans-serif',
+    mono: 'monospace',
   },
 });
 
@@ -61,5 +74,5 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export const BottomTabInset = Platform.select({ ios: 50, android: 70 }) ?? 0;
+export const MaxContentWidth = 560;

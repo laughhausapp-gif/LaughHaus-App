@@ -1,0 +1,500 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  Dimensions,
+  Animated,
+} from 'react-native';
+import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import {
+  Heart,
+  MessageCircle,
+  Bookmark,
+  Share2,
+  MoreHorizontal,
+  Music,
+  Plus,
+  Play,
+  Repeat2,
+} from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import { Video } from '../../types';
+import { getUser } from '../../data/users';
+import { resolveAsset, SampleVideoUri } from '../../data/assets';
+import { Avatar, VerifiedBadge } from '../ui/Avatar';
+import { useApp } from '../../contexts/AppContext';
+
+const { width: WINDOW_WIDTH } = Dimensions.get('window');
+
+interface FeedVideoProps {
+  video: Video;
+  isActive: boolean;
+  itemHeight?: number;
+  onComments: () => void;
+  onShare: () => void;
+  onMore: () => void;
+  onCreator?: () => void;
+}
+
+export function FeedVideo({
+  video,
+  isActive,
+  itemHeight,
+  onComments,
+  onShare,
+  onMore,
+  onCreator,
+}: FeedVideoProps) {
+  const { guard, toast } = useApp();
+  const creator = getUser(video.userId);
+
+  const [isPlaying, setIsPlaying] = useState(isActive);
+  const [liked, setLiked] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [reposted, setReposted] = useState(false);
+  const [following, setFollowing] = useState(creator.isFollowing ?? false);
+  const [showHeartBurst, setShowHeartBurst] = useState(false);
+
+  // Playback progress
+  const [progress, setProgress] = useState(0);
+
+  // Animations
+  const heartScale = useRef(new Animated.Value(0)).current;
+  const lastTapRef = useRef<number>(0);
+
+  // Video source: use videoUri if present or local sample video
+  const videoSource = video.videoUri ? { uri: video.videoUri } : SampleVideoUri;
+
+  // Expo Video Player
+  const player = useVideoPlayer(videoSource, (p) => {
+    p.loop = true;
+    if (isActive) {
+      p.play();
+    }
+  });
+
+  useEffect(() => {
+    if (isActive) {
+      player.play();
+      setIsPlaying(true);
+    } else {
+      player.pause();
+      setIsPlaying(false);
+    }
+  }, [isActive, player]);
+
+  // Track progress
+  useEffect(() => {
+    if (!isActive || !isPlaying) return;
+    const interval = setInterval(() => {
+      if (player.duration > 0) {
+        setProgress((player.currentTime / player.duration) * 100);
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [isActive, isPlaying, player]);
+
+  // Handle single tap to toggle play/pause, double tap to like
+  const handlePressVideo = () => {
+    const now = Date.now();
+    const DOUBLE_PRESS_DELAY = 280;
+
+    if (now - lastTapRef.current < DOUBLE_PRESS_DELAY) {
+      lastTapRef.current = 0;
+      if (!liked) {
+        setLiked(true);
+      }
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      triggerHeartBurst();
+    } else {
+      lastTapRef.current = now;
+      setTimeout(() => {
+        if (lastTapRef.current !== 0 && Date.now() - lastTapRef.current >= DOUBLE_PRESS_DELAY) {
+          if (isPlaying) {
+            player.pause();
+            setIsPlaying(false);
+          } else {
+            player.play();
+            setIsPlaying(true);
+          }
+          lastTapRef.current = 0;
+        }
+      }, DOUBLE_PRESS_DELAY);
+    }
+  };
+
+  const triggerHeartBurst = () => {
+    setShowHeartBurst(true);
+    heartScale.setValue(0);
+    Animated.sequence([
+      Animated.spring(heartScale, {
+        toValue: 1.25,
+        friction: 4,
+        useNativeDriver: true,
+      }),
+      Animated.timing(heartScale, {
+        toValue: 0,
+        duration: 200,
+        delay: 250,
+        useNativeDriver: true,
+      }),
+    ]).start(() => setShowHeartBurst(false));
+  };
+
+  const toggleLike = () => {
+    guard(() => {
+      setLiked((prev) => !prev);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    });
+  };
+
+  const toggleSave = () => {
+    guard(() => {
+      setSaved((prev) => {
+        const next = !prev;
+        toast(next ? 'Saved to collections' : 'Removed from collections');
+        return next;
+      });
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    });
+  };
+
+  const toggleRepost = () => {
+    guard(() => {
+      setReposted((prev) => {
+        const next = !prev;
+        toast(next ? 'Reposted to your profile' : 'Repost removed');
+        return next;
+      });
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    });
+  };
+
+  const handleFollow = () => {
+    guard(() => {
+      setFollowing(true);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      toast(`Following @${creator.username}`);
+    });
+  };
+
+  const handleOpenCreator = () => {
+    if (onCreator) {
+      onCreator();
+    } else {
+      router.push(`/user/${creator.id}` as any);
+    }
+  };
+
+  return (
+    <View style={[styles.container, itemHeight ? { height: itemHeight } : null]}>
+      {/* Video / Poster Background */}
+      <Pressable onPress={handlePressVideo} style={StyleSheet.absoluteFill}>
+        <VideoView
+          player={player}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          nativeControls={false}
+        />
+
+        {/* Fallback image if video not loaded */}
+        <Image
+          source={resolveAsset(video.poster)}
+          style={[StyleSheet.absoluteFill, { opacity: isPlaying ? 0 : 0.5 }]}
+          contentFit="cover"
+        />
+
+        {/* Paused Icon Overlay */}
+        {!isPlaying && (
+          <View style={styles.pausedOverlay}>
+            <View style={styles.playIconCircle}>
+              <Play size={36} color="#ffffff" fill="#ffffff" style={{ marginLeft: 4 }} />
+            </View>
+          </View>
+        )}
+
+        {/* Center Heart Burst */}
+        {showHeartBurst && (
+          <View style={styles.pausedOverlay}>
+            <Animated.View style={{ transform: [{ scale: heartScale }] }}>
+              <Heart size={96} color="#ff3045" fill="#ff3045" />
+            </Animated.View>
+          </View>
+        )}
+      </Pressable>
+
+      {/* Dark Gradient Overlay for bottom readability */}
+      <View style={styles.bottomGradient} pointerEvents="none" />
+
+      {/* Right Action Rail */}
+      <View style={styles.actionRail}>
+        {/* Creator Avatar with '+' follow badge */}
+        <View style={styles.avatarWrap}>
+          <Pressable onPress={handleOpenCreator} style={styles.avatarBorder}>
+            <Avatar src={creator.avatar} size={46} />
+          </Pressable>
+          {!following && video.userId !== 'me' && (
+            <Pressable onPress={handleFollow} style={styles.followBadge}>
+              <Plus size={12} color="#ffffff" strokeWidth={3.5} />
+            </Pressable>
+          )}
+        </View>
+
+        {/* Like Button */}
+        <Pressable onPress={toggleLike} style={styles.actionBtn}>
+          <Heart
+            size={28}
+            color={liked ? '#ff3045' : '#ffffff'}
+            fill={liked ? '#ff3045' : 'none'}
+            strokeWidth={1.9}
+          />
+          <Text style={styles.actionText}>{video.likes}</Text>
+        </Pressable>
+
+        {/* Comments Button */}
+        <Pressable onPress={onComments} style={styles.actionBtn}>
+          <MessageCircle size={28} color="#ffffff" strokeWidth={1.9} />
+          <Text style={styles.actionText}>{video.comments}</Text>
+        </Pressable>
+
+        {/* Repost Button */}
+        <Pressable onPress={toggleRepost} style={styles.actionBtn}>
+          <Repeat2
+            size={28}
+            color={reposted ? '#ffd54a' : '#ffffff'}
+            strokeWidth={1.9}
+          />
+          <Text style={styles.actionText}>
+            {reposted ? 'Reposted' : video.reposts}
+          </Text>
+        </Pressable>
+
+        {/* Save/Bookmark Button */}
+        <Pressable onPress={toggleSave} style={styles.actionBtn}>
+          <Bookmark
+            size={28}
+            color={saved ? '#ffd54a' : '#ffffff'}
+            fill={saved ? '#ffd54a' : 'none'}
+            strokeWidth={1.9}
+          />
+          <Text style={styles.actionText}>{video.saves}</Text>
+        </Pressable>
+
+        {/* Share Button */}
+        <Pressable onPress={onShare} style={styles.actionBtn}>
+          <Share2 size={26} color="#ffffff" strokeWidth={1.9} />
+          <Text style={styles.actionText}>Share</Text>
+        </Pressable>
+
+        {/* More Options */}
+        <Pressable onPress={onMore} style={[styles.actionBtn, { marginTop: 2 }]}>
+          <MoreHorizontal size={24} color="#ffffff" strokeWidth={2} />
+        </Pressable>
+      </View>
+
+      {/* Bottom Metadata (Creator, Caption, Tags, Sound) */}
+      <View style={styles.bottomMeta}>
+        {/* Creator Username Row */}
+        <Pressable onPress={handleOpenCreator} style={styles.creatorRow}>
+          <Text style={styles.creatorUsername}>@{creator.username}</Text>
+          {creator.verified && (
+            <View style={styles.verifiedCheck}>
+              <VerifiedBadge size={14} />
+            </View>
+          )}
+        </Pressable>
+
+        {/* Caption */}
+        <Text style={styles.caption} numberOfLines={3}>
+          {video.caption}
+        </Text>
+
+        {/* Hashtags */}
+        {video.hashtags.length > 0 && (
+          <View style={styles.hashtagRow}>
+            {video.hashtags.map((tag) => (
+              <Pressable
+                key={tag}
+                onPress={() => router.push(`/hashtag/${tag}` as any)}
+              >
+                <Text style={styles.hashtag}>#{tag}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {/* Music Sound Info */}
+        <Pressable
+          onPress={() => router.push(`/sound/${video.soundId}` as any)}
+          style={styles.soundRow}
+        >
+          <Music size={13} color="#ffffff" strokeWidth={2.2} />
+          <Text style={styles.soundText} numberOfLines={1}>
+            {video.sound}
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Video Progress Bar at the very bottom */}
+      <View style={styles.progressBarBackground}>
+        <View
+          style={[
+            styles.progressBarFill,
+            { width: `${Math.min(100, Math.max(0, progress))}%` },
+          ]}
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    width: WINDOW_WIDTH,
+    height: '100%',
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  pausedOverlay: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  playIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomGradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 220,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  actionRail: {
+    position: 'absolute',
+    right: 12,
+    bottom: 24,
+    alignItems: 'center',
+    gap: 16,
+    zIndex: 20,
+  },
+  avatarWrap: {
+    position: 'relative',
+    marginBottom: 6,
+  },
+  avatarBorder: {
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: '#ffffff',
+  },
+  followBadge: {
+    position: 'absolute',
+    bottom: -6,
+    alignSelf: 'center',
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#e51b2b',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#000000',
+  },
+  actionBtn: {
+    alignItems: 'center',
+    gap: 3,
+  },
+  actionText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '600',
+    textShadowColor: 'rgba(0, 0, 0, 0.7)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  bottomMeta: {
+    position: 'absolute',
+    left: 14,
+    right: 80,
+    bottom: 20,
+    zIndex: 20,
+    gap: 6,
+  },
+  creatorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  creatorUsername: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+    textShadowColor: 'rgba(0, 0, 0, 0.7)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  verifiedCheck: {
+    marginLeft: 2,
+  },
+  caption: {
+    color: '#ffffff',
+    fontSize: 14,
+    lineHeight: 19,
+    textShadowColor: 'rgba(0, 0, 0, 0.7)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  hashtagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  hashtag: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+    textShadowColor: 'rgba(0, 0, 0, 0.7)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  soundRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  soundText: {
+    color: 'rgba(255, 255, 255, 0.9)',
+    fontSize: 12,
+    fontWeight: '500',
+    textShadowColor: 'rgba(0, 0, 0, 0.7)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+    flex: 1,
+  },
+  progressBarBackground: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    zIndex: 30,
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#ffffff',
+  },
+});

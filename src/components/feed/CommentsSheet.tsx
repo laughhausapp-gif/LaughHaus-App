@@ -1,0 +1,354 @@
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  FlatList,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  Dimensions,
+} from 'react-native';
+import { Heart, Send, Pin } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { BottomSheet } from '../ui/BottomSheet';
+import { Avatar } from '../ui/Avatar';
+import { Comment } from '../../types';
+import { comments as seedComments } from '../../data/videos';
+import { currentUser, getUser } from '../../data/users';
+import { usePreferences } from '../../contexts/PreferencesContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { useApp } from '../../contexts/AppContext';
+
+interface CommentsSheetProps {
+  open: boolean;
+  onClose: () => void;
+  count: string;
+}
+
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+interface ReplyTarget {
+  rootId: string;
+  username: string;
+}
+
+export function CommentsSheet({ open, onClose, count }: CommentsSheetProps) {
+  const { colors } = useTheme();
+  const { t } = usePreferences();
+  const { guard, user: authUser } = useApp();
+  const [draft, setDraft] = useState('');
+  const [list, setList] = useState<Comment[]>(seedComments);
+  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
+  const [expanded, setExpanded] = useState<string[]>([]);
+
+  const startReply = (target: ReplyTarget) => {
+    guard(() => {
+      setReplyTo(target);
+      setDraft(`@${target.username} `);
+      setExpanded((prev) => (prev.includes(target.rootId) ? prev : [...prev, target.rootId]));
+    });
+  };
+
+  const toggleExpanded = (rootId: string) => {
+    setExpanded((prev) =>
+      prev.includes(rootId) ? prev.filter((id) => id !== rootId) : [...prev, rootId]
+    );
+  };
+
+  const submitComment = () => {
+    guard(() => {
+      const text = draft.trim();
+      if (!text) return;
+
+      const newComment: Comment = {
+        id: `c_${Date.now()}`,
+        userId: authUser?.id || 'me',
+        text,
+        time: 'Just now',
+        likes: 0,
+      };
+
+      if (replyTo) {
+        setList((prev) =>
+          prev.map((c) =>
+            c.id === replyTo.rootId
+              ? { ...c, replies: [...(c.replies ?? []), newComment] }
+              : c
+          )
+        );
+      } else {
+        setList((prev) => [newComment, ...prev]);
+      }
+
+      setDraft('');
+      setReplyTo(null);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    });
+  };
+
+  const toggleLike = (commentId: string) => {
+    setList((prev) =>
+      prev.map((c) => {
+        if (c.id === commentId) {
+          const isLiked = (c as any)._liked;
+          return {
+            ...c,
+            likes: isLiked ? c.likes - 1 : c.likes + 1,
+            _liked: !isLiked,
+          } as any;
+        }
+        return c;
+      })
+    );
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  };
+
+  return (
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title={`${count} ${t('comments.title') || 'comments'}`}
+      height={Math.round(SCREEN_HEIGHT * 0.72)}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
+      >
+        <FlatList
+          data={list}
+          style={{ flex: 1 }}
+          keyboardShouldPersistTaps="handled"
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8, paddingBottom: 16 }}
+          renderItem={({ item }) => {
+            const commentUser = item.userId === 'me' ? currentUser : getUser(item.userId);
+            const isLiked = (item as any)._liked;
+            const isExpanded = expanded.includes(item.id);
+            const hasReplies = !!item.replies && item.replies.length > 0;
+
+            return (
+              <View style={styles.commentRow}>
+                <Avatar src={commentUser.avatar} size={36} />
+                <View style={styles.commentBody}>
+                  <View style={styles.authorRow}>
+                    <Text style={[styles.authorUsername, { color: colors.muted }]}>
+                      {commentUser.username}
+                    </Text>
+                    {item.pinned && (
+                      <View style={styles.pinnedBadge}>
+                        <Pin size={10} color={colors.brand} />
+                        <Text style={[styles.pinnedText, { color: colors.brand }]}>Pinned</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={[styles.commentText, { color: colors.ink }]}>{item.text}</Text>
+                  <View style={styles.metaRow}>
+                    <Text style={[styles.metaTime, { color: colors.muted }]}>{item.time}</Text>
+                    <Pressable
+                      onPress={() => startReply({ rootId: item.id, username: commentUser.username })}
+                    >
+                      <Text style={[styles.replyBtn, { color: colors.muted }]}>
+                        {t('comments.reply') || 'Reply'}
+                      </Text>
+                    </Pressable>
+                    {hasReplies && (
+                      <Pressable onPress={() => toggleExpanded(item.id)}>
+                        <Text style={[styles.replyBtn, { color: colors.muted }]}>
+                          {isExpanded
+                            ? t('comments.hide') || 'Hide replies'
+                            : `${t('comments.view') || 'View replies'} (${item.replies!.length})`}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+
+                  {/* Render nested replies if expanded */}
+                  {isExpanded && hasReplies && (
+                    <View style={styles.repliesList}>
+                      {item.replies!.map((reply) => {
+                        const replyUser = reply.userId === 'me' ? currentUser : getUser(reply.userId);
+                        return (
+                          <View key={reply.id} style={styles.replyRow}>
+                            <Avatar src={replyUser.avatar} size={28} />
+                            <View style={{ flex: 1 }}>
+                              <Text style={[styles.authorUsername, { color: colors.muted }]}>
+                                {replyUser.username}
+                              </Text>
+                              <Text style={[styles.commentText, { color: colors.ink }]}>
+                                {reply.text}
+                              </Text>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+
+                {/* Like Button */}
+                <Pressable
+                  onPress={() => toggleLike(item.id)}
+                  style={styles.likeBtn}
+                  hitSlop={8}
+                >
+                  <Heart
+                    size={16}
+                    color={isLiked ? colors.brand : colors.muted}
+                    fill={isLiked ? colors.brand : 'none'}
+                  />
+                  <Text style={[styles.likeCount, { color: colors.muted }]}>{item.likes}</Text>
+                </Pressable>
+              </View>
+            );
+          }}
+        />
+
+        {/* Reply To Bar */}
+        {replyTo && (
+          <View style={[styles.replyBanner, { backgroundColor: colors.surface2, borderTopColor: colors.line }]}>
+            <Text style={[styles.replyBannerText, { color: colors.muted }]}>
+              {t('comments.replyingTo') || 'Replying to'}{' '}
+              <Text style={{ fontWeight: '700', color: colors.ink }}>@{replyTo.username}</Text>
+            </Text>
+            <Pressable
+              onPress={() => {
+                setReplyTo(null);
+                setDraft('');
+              }}
+              hitSlop={8}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.muted }}>✕</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Input Bar */}
+        <View style={[styles.inputBar, { backgroundColor: colors.surface, borderTopColor: colors.line }]}>
+          <Avatar src={authUser?.avatar || currentUser.avatar} size={32} />
+          <TextInput
+            placeholder={
+              replyTo
+                ? `Replying to @${replyTo.username}...`
+                : (t('comments.placeholder') || 'Say something nice...')
+            }
+            placeholderTextColor={colors.muted}
+            value={draft}
+            onChangeText={setDraft}
+            style={[styles.input, { color: colors.ink, backgroundColor: colors.surface2 }]}
+          />
+          <Pressable
+            onPress={submitComment}
+            disabled={!draft.trim()}
+            style={({ pressed }) => [
+              styles.sendBtn,
+              { backgroundColor: draft.trim() ? colors.brand : colors.surface2 },
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <Send size={16} color={draft.trim() ? '#ffffff' : colors.muted} />
+          </Pressable>
+        </View>
+      </KeyboardAvoidingView>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  commentRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginVertical: 10,
+  },
+  commentBody: {
+    flex: 1,
+  },
+  authorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  authorUsername: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  pinnedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  pinnedText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  commentText: {
+    fontSize: 13,
+    marginTop: 2,
+    lineHeight: 18,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginTop: 4,
+  },
+  metaTime: {
+    fontSize: 11,
+  },
+  replyBtn: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  repliesList: {
+    marginTop: 8,
+    gap: 8,
+  },
+  replyRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  likeBtn: {
+    alignItems: 'center',
+    paddingTop: 4,
+    gap: 2,
+  },
+  likeCount: {
+    fontSize: 11,
+  },
+  inputBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  input: {
+    flex: 1,
+    height: 38,
+    borderRadius: 19,
+    paddingHorizontal: 14,
+    fontSize: 13,
+  },
+  sendBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  replyBannerText: {
+    fontSize: 12,
+  },
+});

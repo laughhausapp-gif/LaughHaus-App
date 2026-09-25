@@ -1,0 +1,347 @@
+import React, { useState, useRef, useCallback } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Dimensions,
+  ViewToken,
+  StatusBar,
+  LayoutChangeEvent,
+  Platform,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Search, Plus } from 'lucide-react-native';
+import { router } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { FeedVideo } from '../../components/feed/FeedVideo';
+import { CommentsSheet } from '../../components/feed/CommentsSheet';
+import { ShareSheet, MoreSheet } from '../../components/feed/ActionSheets';
+import { Avatar } from '../../components/ui/Avatar';
+import { videos } from '../../data/videos';
+import { users, currentUser } from '../../data/users';
+import { Video } from '../../types';
+import { useApp } from '../../contexts/AppContext';
+
+const { height: WINDOW_HEIGHT } = Dimensions.get('window');
+
+const FEED_TABS = ['For You', 'Following', 'LIVE'] as const;
+type FeedTab = (typeof FEED_TABS)[number];
+
+export default function HomeScreen() {
+  const { guard } = useApp();
+  const insets = useSafeAreaInsets();
+  const topPadding = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
+  );
+
+  const [activeTab, setActiveTab] = useState<FeedTab>('For You');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [feedHeight, setFeedHeight] = useState(WINDOW_HEIGHT - 80);
+
+  // Sheets state
+  const [activeVideo, setActiveVideo] = useState<Video>(videos[0]);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  const feedList = activeTab === 'Following' ? videos.slice(0, 3) : videos;
+
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      if (viewableItems.length > 0 && viewableItems[0].index !== null) {
+        setActiveIndex(viewableItems[0].index);
+      }
+    },
+    []
+  );
+
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 70,
+  }).current;
+
+  const handleTabPress = (tab: FeedTab) => {
+    if (tab === 'LIVE') {
+      guard(() => router.push('/live' as any));
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setActiveTab(tab);
+  };
+
+  const onFeedLayout = (e: LayoutChangeEvent) => {
+    const { height } = e.nativeEvent.layout;
+    if (height > 0 && Math.abs(height - feedHeight) > 2) {
+      setFeedHeight(height);
+    }
+  };
+
+  const usersWithStory = users.filter((u) => u.hasStory);
+
+  return (
+    <View style={styles.container} onLayout={onFeedLayout}>
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+
+      {/* Vertical Video Paging Feed */}
+      <FlatList
+        data={feedList}
+        keyExtractor={(item) => item.id}
+        pagingEnabled
+        showsVerticalScrollIndicator={false}
+        snapToInterval={feedHeight}
+        snapToAlignment="start"
+        decelerationRate="fast"
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
+        getItemLayout={(_, index) => ({
+          length: feedHeight,
+          offset: feedHeight * index,
+          index,
+        })}
+        renderItem={({ item, index }) => (
+          <FeedVideo
+            video={item}
+            isActive={index === activeIndex}
+            itemHeight={feedHeight}
+            onComments={() => {
+              setActiveVideo(item);
+              setCommentsOpen(true);
+            }}
+            onShare={() => {
+              setActiveVideo(item);
+              setShareOpen(true);
+            }}
+            onMore={() => {
+              setActiveVideo(item);
+              setMoreOpen(true);
+            }}
+          />
+        )}
+      />
+
+      {/* Floating Header (Tabs + Search) */}
+      <View
+        style={[styles.headerSafeArea, { paddingTop: topPadding + 4 }]}
+        pointerEvents="box-none"
+      >
+        <View style={styles.header}>
+          {/* Spacer to balance Search button on the right */}
+          <View style={styles.headerSpacer} />
+
+          {/* Centered Feed Tabs */}
+          <View style={styles.tabsRow}>
+            {FEED_TABS.map((tab) => {
+              const selected = activeTab === tab;
+              return (
+                <Pressable
+                  key={tab}
+                  onPress={() => handleTabPress(tab)}
+                  style={styles.tabBtn}
+                  hitSlop={8}
+                >
+                  <View style={styles.tabContentRow}>
+                    <Text
+                      style={[
+                        styles.tabText,
+                        selected && styles.tabTextActive,
+                      ]}
+                    >
+                      {tab}
+                    </Text>
+                    {tab === 'LIVE' && (
+                      <View style={styles.soonBadge}>
+                        <Text style={styles.soonText}>SOON</Text>
+                      </View>
+                    )}
+                  </View>
+                  {selected && <View style={styles.tabIndicator} />}
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Search Icon */}
+          <Pressable
+            onPress={() => router.push('/search' as any)}
+            style={styles.searchBtn}
+            hitSlop={10}
+          >
+            <Search size={22} color="#ffffff" strokeWidth={2.4} />
+          </Pressable>
+        </View>
+
+        {/* Stories Tray - ONLY visible on Following tab, exactly like web prototype */}
+        {activeTab === 'Following' && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.storiesContainer}
+            style={styles.storiesScroll}
+          >
+            {/* User's Own Story Create */}
+            <Pressable
+              onPress={() => guard(() => router.push('/create/story' as any))}
+              style={styles.storyItem}
+            >
+              <View style={{ position: 'relative' }}>
+                <Avatar src={currentUser.avatar} size={48} />
+                <View style={styles.storyPlus}>
+                  <Plus size={10} color="#ffffff" strokeWidth={3} />
+                </View>
+              </View>
+              <Text style={styles.storyUsername} numberOfLines={1}>
+                Your story
+              </Text>
+            </Pressable>
+
+            {/* Other Users' Stories */}
+            {usersWithStory.map((u) => (
+              <Pressable
+                key={u.id}
+                onPress={() => guard(() => router.push(`/story/${u.id}` as any))}
+                style={styles.storyItem}
+              >
+                <Avatar src={u.avatar} size={48} ring="story" />
+                <Text style={styles.storyUsername} numberOfLines={1}>
+                  {u.username}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
+      </View>
+
+      {/* Sheets */}
+      <CommentsSheet
+        open={commentsOpen}
+        onClose={() => setCommentsOpen(false)}
+        count={activeVideo.comments}
+      />
+      <ShareSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        video={activeVideo}
+      />
+      <MoreSheet
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        video={activeVideo}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  headerSafeArea: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 30,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  headerSpacer: {
+    width: 36,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  tabBtn: {
+    alignItems: 'center',
+    paddingVertical: 4,
+    position: 'relative',
+  },
+  tabContentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  tabText: {
+    color: 'rgba(255, 255, 255, 0.65)',
+    fontSize: 16,
+    fontWeight: '700',
+    textShadowColor: 'rgba(0, 0, 0, 0.6)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  tabTextActive: {
+    color: '#ffffff',
+  },
+  soonBadge: {
+    backgroundColor: '#f5c542',
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  soonText: {
+    color: '#111111',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  tabIndicator: {
+    position: 'absolute',
+    bottom: -2,
+    left: 4,
+    right: 4,
+    height: 2.5,
+    backgroundColor: '#e51b2b',
+    borderRadius: 2,
+  },
+  searchBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  storiesScroll: {
+    marginTop: 8,
+  },
+  storiesContainer: {
+    paddingHorizontal: 16,
+    gap: 14,
+  },
+  storyItem: {
+    alignItems: 'center',
+    width: 58,
+  },
+  storyPlus: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#e51b2b',
+    borderWidth: 2,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  storyUsername: {
+    color: '#ffffff',
+    fontSize: 10,
+    marginTop: 4,
+    textAlign: 'center',
+    fontWeight: '500',
+    textShadowColor: 'rgba(0, 0, 0, 0.6)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+});

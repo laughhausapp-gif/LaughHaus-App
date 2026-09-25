@@ -1,0 +1,365 @@
+import React from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  StyleProp,
+  ViewStyle,
+} from 'react-native';
+import { Image } from 'expo-image';
+import { Sparkles } from 'lucide-react-native';
+import { MediaEdit, TextLayer } from '../../types/media';
+
+interface MediaCanvasProps {
+  src: string;
+  edit: MediaEdit;
+  style?: StyleProp<ViewStyle>;
+  fit?: 'cover' | 'contain';
+  editable?: boolean;
+  selectedText?: string | null;
+  onSelectText?: (id: string | null) => void;
+  onMoveText?: (id: string, x: number, y: number) => void;
+  textScale?: number;
+}
+
+const sparkles = [
+  { top: '14%', left: '18%', size: 18 },
+  { top: '26%', left: '76%', size: 14 },
+  { top: '58%', left: '12%', size: 12 },
+  { top: '70%', left: '82%', size: 20 },
+  { top: '42%', left: '52%', size: 10 },
+];
+
+export function MediaCanvas({
+  src,
+  edit,
+  style,
+  fit = 'cover',
+  editable,
+  selectedText,
+  onSelectText,
+  textScale = 1,
+}: MediaCanvasProps) {
+  const isMirror = edit.effect === 'mirror';
+  const isSplit = edit.effect === 'split';
+  const isLetterbox = edit.effect === 'letterbox';
+  const isVignette = edit.effect === 'vignette';
+  const isSparkle = edit.effect === 'sparkle';
+  const isGlow = edit.effect === 'glow';
+  const isRetro = edit.effect === 'retro';
+
+  // Compute filter overlay color if any
+  let filterOverlayColor: string | null = null;
+  switch (edit.filter) {
+    case 'Warm':
+      filterOverlayColor = 'rgba(255, 160, 40, 0.15)';
+      break;
+    case 'Golden':
+      filterOverlayColor = 'rgba(245, 197, 66, 0.2)';
+      break;
+    case 'Cool':
+      filterOverlayColor = 'rgba(47, 128, 237, 0.14)';
+      break;
+    case 'Vivid':
+      filterOverlayColor = 'rgba(255, 40, 40, 0.08)';
+      break;
+    case 'Mono':
+    case 'Noir':
+      filterOverlayColor = 'rgba(30, 30, 30, 0.35)';
+      break;
+    case 'Fade':
+      filterOverlayColor = 'rgba(255, 255, 255, 0.12)';
+      break;
+    case 'Film':
+      filterOverlayColor = 'rgba(200, 160, 110, 0.18)';
+      break;
+    default:
+      filterOverlayColor = null;
+  }
+
+  return (
+    <View style={[styles.container, style]}>
+      {/* Base Image(s) */}
+      <View
+        style={[
+          styles.imageWrapper,
+          isMirror && { transform: [{ scaleX: -1 }] },
+        ]}
+      >
+        {isSplit ? (
+          <View style={styles.splitRow}>
+            <Image
+              source={{ uri: src }}
+              style={styles.splitImage}
+              contentFit={fit}
+            />
+            <View style={styles.splitDivider} />
+            <Image
+              source={{ uri: src }}
+              style={styles.splitImage}
+              contentFit={fit}
+            />
+          </View>
+        ) : (
+          <Image
+            source={{ uri: src }}
+            style={styles.image}
+            contentFit={fit}
+          />
+        )}
+      </View>
+
+      {/* Filter Overlay */}
+      {filterOverlayColor && (
+        <View
+          style={[styles.absoluteFill, { backgroundColor: filterOverlayColor }]}
+          pointerEvents="none"
+        />
+      )}
+
+      {/* Retro Effect Overlay */}
+      {isRetro && (
+        <View
+          style={[styles.absoluteFill, { backgroundColor: 'rgba(245, 180, 50, 0.16)' }]}
+          pointerEvents="none"
+        >
+          <View style={styles.scanlines} />
+        </View>
+      )}
+
+      {/* Glow Effect */}
+      {isGlow && (
+        <View
+          style={[styles.absoluteFill, { backgroundColor: 'rgba(255, 255, 255, 0.2)' }]}
+          pointerEvents="none"
+        />
+      )}
+
+      {/* Vignette Overlay */}
+      {isVignette && (
+        <View style={styles.vignette} pointerEvents="none" />
+      )}
+
+      {/* Letterbox Bars */}
+      {isLetterbox && (
+        <>
+          <View style={styles.letterboxTop} pointerEvents="none" />
+          <View style={styles.letterboxBottom} pointerEvents="none" />
+        </>
+      )}
+
+      {/* Sparkles Effect */}
+      {isSparkle &&
+        sparkles.map((sp, idx) => (
+          <View
+            key={idx}
+            style={[styles.sparkleItem, { top: sp.top as any, left: sp.left as any }]}
+            pointerEvents="none"
+          >
+            <Sparkles size={sp.size * textScale} color="#FFF275" />
+          </View>
+        ))}
+
+      {/* Text Layers */}
+      {edit.texts.map((layer) => {
+        const isSelected = selectedText === layer.id;
+        return (
+          <Pressable
+            key={layer.id}
+            onPress={() => editable && onSelectText?.(layer.id)}
+            style={[
+              styles.textWrapper,
+              {
+                transform: [
+                  { translateX: layer.x * textScale },
+                  { translateY: layer.y * textScale },
+                ],
+              },
+              isSelected && styles.selectedTextBorder,
+            ]}
+          >
+            <RenderTextLayer layer={layer} scale={textScale} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function RenderTextLayer({ layer, scale }: { layer: TextLayer; scale: number }) {
+  const size = Math.max(12, layer.size * scale);
+  const darkText = layer.color === '#111111';
+
+  if (layer.style === 'Highlight') {
+    const light = ['#FFFFFF', '#F5C542'].includes(layer.color);
+    return (
+      <View
+        style={[
+          styles.highlightBg,
+          {
+            backgroundColor: layer.color,
+            paddingHorizontal: 10 * scale,
+            paddingVertical: 4 * scale,
+            borderRadius: 8 * scale,
+          },
+        ]}
+      >
+        <Text
+          style={[
+            styles.baseText,
+            {
+              fontSize: size,
+              color: light ? '#111111' : '#FFFFFF',
+              fontWeight: '800',
+            },
+          ]}
+        >
+          {layer.text}
+        </Text>
+      </View>
+    );
+  }
+
+  if (layer.style === 'Outline') {
+    return (
+      <Text
+        style={[
+          styles.baseText,
+          {
+            fontSize: size,
+            color: layer.color,
+            fontWeight: '900',
+            textShadowColor: darkText ? '#FFFFFF' : '#000000',
+            textShadowOffset: { width: 1.5, height: 1.5 },
+            textShadowRadius: 2,
+          },
+        ]}
+      >
+        {layer.text}
+      </Text>
+    );
+  }
+
+  if (layer.style === 'Bold') {
+    return (
+      <Text
+        style={[
+          styles.baseText,
+          {
+            fontSize: size,
+            color: layer.color,
+            fontWeight: '900',
+            textTransform: 'uppercase',
+            textShadowColor: 'rgba(0,0,0,0.7)',
+            textShadowOffset: { width: 0, height: 2 },
+            textShadowRadius: 6,
+          },
+        ]}
+      >
+        {layer.text}
+      </Text>
+    );
+  }
+
+  // Classic
+  return (
+    <Text
+      style={[
+        styles.baseText,
+        {
+          fontSize: size,
+          color: layer.color,
+          fontWeight: '700',
+          textShadowColor: darkText ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.7)',
+          textShadowOffset: { width: 0, height: 2 },
+          textShadowRadius: 6,
+        },
+      ]}
+    >
+      {layer.text}
+    </Text>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    overflow: 'hidden',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  imageWrapper: {
+    width: '100%',
+    height: '100%',
+  },
+  image: {
+    width: '100%',
+    height: '100%',
+  },
+  splitRow: {
+    flexDirection: 'row',
+    width: '100%',
+    height: '100%',
+  },
+  splitImage: {
+    flex: 1,
+    height: '100%',
+  },
+  splitDivider: {
+    width: 2,
+    backgroundColor: '#000000',
+  },
+  absoluteFill: {
+    ...StyleSheet.absoluteFill,
+  },
+  scanlines: {
+    ...StyleSheet.absoluteFill,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: 'rgba(0,0,0,0.15)',
+  },
+  vignette: {
+    ...StyleSheet.absoluteFill,
+    borderWidth: 24,
+    borderColor: 'rgba(0,0,0,0.45)',
+    borderRadius: 16,
+  },
+  letterboxTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '12%',
+    backgroundColor: '#000000',
+  },
+  letterboxBottom: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: '12%',
+    backgroundColor: '#000000',
+  },
+  sparkleItem: {
+    position: 'absolute',
+  },
+  textWrapper: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 4,
+  },
+  selectedTextBorder: {
+    borderWidth: 1,
+    borderColor: '#ffffff',
+    borderStyle: 'dashed',
+    borderRadius: 6,
+  },
+  baseText: {
+    textAlign: 'center',
+  },
+  highlightBg: {
+    alignSelf: 'center',
+  },
+});
