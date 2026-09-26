@@ -9,6 +9,7 @@ import {
   Platform,
   StatusBar,
   StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -20,6 +21,8 @@ import {
   Eye,
   EyeOff,
   Phone,
+  User as UserIcon,
+  AlertCircle,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
@@ -55,6 +58,8 @@ export default function SignUpScreen() {
     }
   }, [detected, countryTouched]);
 
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
@@ -63,6 +68,16 @@ export default function SignUpScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+
+    if (!firstName.trim()) {
+      setError('Please enter your first name.');
+      return;
+    }
+    if (!lastName.trim()) {
+      setError('Please enter your last name.');
+      return;
+    }
     if (!/^\S+@\S+\.\S+$/.test(email)) {
       setError('Enter a valid email address.');
       return;
@@ -84,12 +99,13 @@ export default function SignUpScreen() {
     setLoading(true);
 
     try {
-      const emailPrefix = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '');
-      const username = `${emailPrefix}_${Math.floor(100 + Math.random() * 900)}`;
-      const name = emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
+      const cleanFirst = firstName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      const cleanLast = lastName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      const username = `${cleanFirst}_${cleanLast}_${Math.floor(100 + Math.random() * 900)}`;
+      const fullName = `${firstName.trim()} ${lastName.trim()}`;
 
       const res = await api.signup({
-        name,
+        name: fullName,
         username,
         email: email.trim().toLowerCase(),
         password,
@@ -102,6 +118,7 @@ export default function SignUpScreen() {
     } catch (err: any) {
       setLoading(false);
       setError(err?.message || 'Failed to create account. Please try again.');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
     }
   };
 
@@ -151,6 +168,56 @@ export default function SignUpScreen() {
 
           {/* Form */}
           <View style={styles.form}>
+            {/* First & Last Name */}
+            <View style={styles.nameRow}>
+              <View
+                style={[
+                  styles.inputField,
+                  styles.halfField,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: error && !firstName.trim() ? colors.brand : colors.line,
+                  },
+                ]}
+              >
+                <UserIcon size={18} color={error && !firstName.trim() ? colors.brand : colors.muted} />
+                <TextInput
+                  placeholder="First name"
+                  placeholderTextColor={colors.muted}
+                  value={firstName}
+                  onChangeText={(val) => {
+                    setFirstName(val);
+                    if (error) setError(null);
+                  }}
+                  autoCapitalize="words"
+                  style={[styles.input, { color: colors.ink }]}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.inputField,
+                  styles.halfField,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: error && !lastName.trim() ? colors.brand : colors.line,
+                  },
+                ]}
+              >
+                <TextInput
+                  placeholder="Last name"
+                  placeholderTextColor={colors.muted}
+                  value={lastName}
+                  onChangeText={(val) => {
+                    setLastName(val);
+                    if (error) setError(null);
+                  }}
+                  autoCapitalize="words"
+                  style={[styles.input, { color: colors.ink }]}
+                />
+              </View>
+            </View>
+
             {/* Email Address */}
             <View
               style={[
@@ -258,7 +325,10 @@ export default function SignUpScreen() {
             {/* Error or Hint */}
             <View style={styles.hintContainer}>
               {error ? (
-                <Text style={[styles.errorText, { color: colors.brand }]}>{error}</Text>
+                <View style={styles.errorRow}>
+                  <AlertCircle size={14} color={colors.brand} />
+                  <Text style={[styles.errorText, { color: colors.brand }]}>{error}</Text>
+                </View>
               ) : (
                 <Text style={[styles.hintText, { color: colors.muted }]}>
                   We'll email you a 6-digit code to verify.
@@ -273,12 +343,18 @@ export default function SignUpScreen() {
               style={({ pressed }) => [
                 styles.submitBtn,
                 { backgroundColor: colors.brand },
+                loading && { opacity: 0.75 },
                 pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
               ]}
             >
-              <Text style={styles.submitBtnText}>
-                {loading ? 'Creating account...' : 'Create account'}
-              </Text>
+              {loading ? (
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator size="small" color="#ffffff" />
+                  <Text style={styles.submitBtnText}>Creating account...</Text>
+                </View>
+              ) : (
+                <Text style={styles.submitBtnText}>Create account</Text>
+              )}
             </Pressable>
           </View>
 
@@ -374,6 +450,14 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: 12,
   },
+  nameRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  halfField: {
+    flex: 1,
+  },
   inputField: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -382,6 +466,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 14,
     gap: 10,
+  },
+  errorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   input: {
     flex: 1,
