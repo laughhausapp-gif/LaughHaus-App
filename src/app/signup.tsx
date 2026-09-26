@@ -29,6 +29,7 @@ import { usePreferences } from '../contexts/PreferencesContext';
 import { findCountry, Country } from '../data/countries';
 import { languageName } from '../data/i18n';
 import { CountryPicker } from '../components/auth/CountryPicker';
+import { api } from '../services/api/client';
 
 export default function SignUpScreen() {
   const { colors } = useTheme();
@@ -61,7 +62,7 @@ export default function SignUpScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!/^\S+@\S+\.\S+$/.test(email)) {
       setError('Enter a valid email address.');
       return;
@@ -81,12 +82,27 @@ export default function SignUpScreen() {
 
     setError(null);
     setLoading(true);
-    setTimeout(() => {
+
+    try {
+      const emailPrefix = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '');
+      const username = `${emailPrefix}_${Math.floor(100 + Math.random() * 900)}`;
+      const name = emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
+
+      const res = await api.signup({
+        name,
+        username,
+        email: email.trim().toLowerCase(),
+        password,
+      });
+
       setLoading(false);
-      signIn();
-      toast('Account created successfully!');
+      signIn(res.user);
+      toast(`Account created! Welcome, ${res.user.name || res.user.username}`);
       router.replace('/(tabs)');
-    }, 700);
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || 'Failed to create account. Please try again.');
+    }
   };
 
   const handleSocialAuth = (provider: string) => {

@@ -27,6 +27,7 @@ import { getUser } from '../../data/users';
 import { resolveAsset, SampleVideoUri } from '../../data/assets';
 import { Avatar, VerifiedBadge } from '../ui/Avatar';
 import { useApp } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
 
 const { width: WINDOW_WIDTH } = Dimensions.get('window');
 
@@ -107,6 +108,7 @@ export function FeedVideo({
       lastTapRef.current = 0;
       if (!liked) {
         setLiked(true);
+        api.toggleLike(video.id).catch(() => {});
       }
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       triggerHeartBurst();
@@ -148,6 +150,7 @@ export function FeedVideo({
   const toggleLike = () => {
     guard(() => {
       setLiked((prev) => !prev);
+      api.toggleLike(video.id).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     });
   };
@@ -159,6 +162,7 @@ export function FeedVideo({
         toast(next ? 'Saved to collections' : 'Removed from collections');
         return next;
       });
+      api.toggleBookmark(video.id).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     });
   };
@@ -177,6 +181,7 @@ export function FeedVideo({
   const handleFollow = () => {
     guard(() => {
       setFollowing(true);
+      api.toggleFollow(creator.id).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       toast(`Following @${creator.username}`);
     });

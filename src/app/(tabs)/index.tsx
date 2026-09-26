@@ -11,6 +11,7 @@ import {
   StatusBar,
   LayoutChangeEvent,
   Platform,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search, Plus } from 'lucide-react-native';
@@ -20,10 +21,32 @@ import { FeedVideo } from '../../components/feed/FeedVideo';
 import { CommentsSheet } from '../../components/feed/CommentsSheet';
 import { ShareSheet, MoreSheet } from '../../components/feed/ActionSheets';
 import { Avatar } from '../../components/ui/Avatar';
-import { videos } from '../../data/videos';
-import { users, currentUser } from '../../data/users';
+import { videos as seedVideos } from '../../data/videos';
+import { users, currentUser, registerUser } from '../../data/users';
 import { Video } from '../../types';
-import { useApp } from '../../contexts/AppContext';
+import { useApp, formatBackendUser } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
+
+function formatBackendVideo(v: any): Video {
+  return {
+    id: v.id,
+    poster: v.poster || v.thumbnailUrl || 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
+    videoUri: v.playbackUrl || undefined,
+    userId: v.userId,
+    caption: v.caption || '',
+    hashtags: v.tags || [],
+    sound: v.sound || 'Original Audio',
+    soundId: 's1',
+    duration: '0:30',
+    durationSeconds: 30,
+    likes: v.likes || '0',
+    comments: v.comments || '0',
+    reposts: v.shares || '0',
+    saves: '0',
+    category: 'Comedy',
+    views: v.views || '0',
+  };
+}
 
 const { height: WINDOW_HEIGHT } = Dimensions.get('window');
 
@@ -43,12 +66,49 @@ export default function HomeScreen() {
   const [feedHeight, setFeedHeight] = useState(WINDOW_HEIGHT - 80);
 
   // Sheets state
-  const [activeVideo, setActiveVideo] = useState<Video>(videos[0]);
+  const [activeVideo, setActiveVideo] = useState<Video>(seedVideos[0]);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
-  const feedList = activeTab === 'Following' ? videos.slice(0, 3) : videos;
+  // Live Backend Feed State
+  const [liveVideos, setLiveVideos] = useState<Video[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadFeed = useCallback(async () => {
+    try {
+      const tabKey = activeTab === 'Following' ? 'following' : 'for_you';
+      const res = await api.getFeed(tabKey, 1, 15);
+      if (res?.data && res.data.length > 0) {
+        res.data.forEach((v: any) => {
+          if (v.user) {
+            registerUser(formatBackendUser(v.user));
+          }
+        });
+        const formatted = res.data.map(formatBackendVideo);
+        setLiveVideos(formatted);
+        if (formatted[0]) {
+          setActiveVideo(formatted[0]);
+        }
+      }
+    } catch {
+      // Graceful fallback to seedVideos
+    }
+  }, [activeTab]);
+
+  React.useEffect(() => {
+    loadFeed();
+  }, [loadFeed]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadFeed();
+    setRefreshing(false);
+  };
+
+  const feedList = liveVideos.length > 0
+    ? liveVideos
+    : (activeTab === 'Following' ? seedVideos.slice(0, 3) : seedVideos);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
@@ -91,6 +151,14 @@ export default function HomeScreen() {
         keyExtractor={(item) => item.id}
         pagingEnabled
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#FF3045"
+            colors={['#FF3045']}
+          />
+        }
         snapToInterval={feedHeight}
         snapToAlignment="start"
         decelerationRate="fast"
@@ -219,6 +287,7 @@ export default function HomeScreen() {
         open={commentsOpen}
         onClose={() => setCommentsOpen(false)}
         count={activeVideo.comments}
+        videoId={activeVideo?.id}
       />
       <ShareSheet
         open={shareOpen}

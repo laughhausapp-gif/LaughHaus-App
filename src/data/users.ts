@@ -73,7 +73,16 @@ export const currentUser: User = {
   website: 'jordanlee.me'
 };
 
+const userCache = new Map<string, User>();
+
+export function registerUser(u: User) {
+  if (u && u.id) {
+    userCache.set(u.id, u);
+  }
+}
+
 export function getUser(id: string): User {
   if (id === 'me') return currentUser;
+  if (userCache.has(id)) return userCache.get(id)!;
   return users.find((user) => user.id === id) ?? users[0];
 }

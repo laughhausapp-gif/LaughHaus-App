@@ -16,15 +16,17 @@ import { BottomSheet } from '../ui/BottomSheet';
 import { Avatar } from '../ui/Avatar';
 import { Comment } from '../../types';
 import { comments as seedComments } from '../../data/videos';
-import { currentUser, getUser } from '../../data/users';
+import { currentUser, getUser, registerUser } from '../../data/users';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { useApp } from '../../contexts/AppContext';
+import { useApp, formatBackendUser } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
 
 interface CommentsSheetProps {
   open: boolean;
   onClose: () => void;
   count: string;
+  videoId?: string;
 }
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -34,7 +36,7 @@ interface ReplyTarget {
   username: string;
 }
 
-export function CommentsSheet({ open, onClose, count }: CommentsSheetProps) {
+export function CommentsSheet({ open, onClose, count, videoId }: CommentsSheetProps) {
   const { colors } = useTheme();
   const { t } = usePreferences();
   const { guard, user: authUser } = useApp();
@@ -42,6 +44,41 @@ export function CommentsSheet({ open, onClose, count }: CommentsSheetProps) {
   const [list, setList] = useState<Comment[]>(seedComments);
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [expanded, setExpanded] = useState<string[]>([]);
+
+  // Fetch real comments when sheet opens
+  React.useEffect(() => {
+    if (!open || !videoId) return;
+    api.getComments(videoId)
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const formatted: Comment[] = data.map((c: any) => {
+            if (c.user) {
+              registerUser(formatBackendUser(c.user));
+            }
+            return {
+              id: c.id,
+              userId: c.userId,
+              text: c.text,
+              time: 'Recently',
+              likes: c.likesCount || 0,
+              pinned: c.pinned || false,
+              replies: (c.replies || []).map((r: any) => {
+                if (r.user) registerUser(formatBackendUser(r.user));
+                return {
+                  id: r.id,
+                  userId: r.userId,
+                  text: r.text,
+                  time: 'Recently',
+                  likes: r.likesCount || 0,
+                };
+              }),
+            };
+          });
+          setList(formatted);
+        }
+      })
+      .catch(() => {});
+  }, [open, videoId]);
 
   const startReply = (target: ReplyTarget) => {
     guard(() => {
@@ -82,6 +119,11 @@ export function CommentsSheet({ open, onClose, count }: CommentsSheetProps) {
         setList((prev) => [newComment, ...prev]);
       }
 
+      // Sync to backend if videoId is provided
+      if (videoId) {
+        api.addComment(videoId, text, replyTo?.rootId).catch(() => {});
+      }
+
       setDraft('');
       setReplyTo(null);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -102,6 +144,7 @@ export function CommentsSheet({ open, onClose, count }: CommentsSheetProps) {
         return c;
       })
     );
+    api.toggleCommentLike(commentId).catch(() => {});
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
   };
 

@@ -24,6 +24,7 @@ import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
+import { api } from '../services/api/client';
 
 export default function LoginScreen() {
   const { colors } = useTheme();
@@ -39,19 +40,26 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!email.trim() || !password.trim()) {
       toast('Please enter your email and password');
       return;
     }
 
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const res = await api.login({
+        usernameOrEmail: email.trim(),
+        password,
+      });
       setLoading(false);
-      signIn();
-      toast('Welcome back!');
+      signIn(res.user);
+      toast(`Welcome back, ${res.user.name || res.user.username}!`);
       router.replace('/(tabs)');
-    }, 500);
+    } catch (err: any) {
+      setLoading(false);
+      toast(err?.message || 'Login failed. Please check your credentials.');
+    }
   };
 
   const handleSocialAuth = (provider: string) => {

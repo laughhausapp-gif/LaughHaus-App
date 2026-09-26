@@ -3,19 +3,43 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Base API configuration (connected to live Railway production domain)
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://lh.laughhaus.me';
 const AUTH_TOKEN_KEY = 'laughhaus.auth_token';
+const AUTH_USER_KEY = 'laughhaus.auth_user';
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string>;
+}
+
+export interface AuthResponse {
+  user: {
+    id: string;
+    username: string;
+    name: string;
+    email: string;
+    avatar?: string;
+    bio?: string;
+    verified?: boolean;
+    creator?: boolean;
+    followersCount?: number;
+    followingCount?: number;
+    likesCount?: number;
+  };
+  token: string;
+}
+
+export interface DirectUploadResult {
+  uploadUrl: string;
+  streamId: string;
+  videoId: string;
 }
 
 export class ApiClient {
   private baseUrl: string;
 
   constructor(baseUrl: string = API_BASE_URL) {
-    this.baseUrl = baseUrl;
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
 
-  private async getAuthToken(): Promise<string | null> {
+  public async getAuthToken(): Promise<string | null> {
     return await AsyncStorage.getItem(AUTH_TOKEN_KEY);
   }
 
@@ -24,7 +48,16 @@ export class ApiClient {
   }
 
   public async clearAuthToken(): Promise<void> {
-    await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+    await AsyncStorage.multiRemove([AUTH_TOKEN_KEY, AUTH_USER_KEY]);
+  }
+
+  public async getStoredUser(): Promise<any | null> {
+    const raw = await AsyncStorage.getItem(AUTH_USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  public async setStoredUser(user: any): Promise<void> {
+    await AsyncStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
   }
 
   public async request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
@@ -39,7 +72,8 @@ export class ApiClient {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    let url = `${this.baseUrl}${endpoint}`;
+    const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    let url = `${this.baseUrl}${cleanEndpoint}`;
     if (options.params) {
       const query = new URLSearchParams(options.params).toString();
       url += `?${query}`;
@@ -51,36 +85,137 @@ export class ApiClient {
     });
 
     if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`API Error ${response.status}: ${errorBody || response.statusText}`);
+      let errorMessage = `API Error ${response.status}`;
+      try {
+        const errorJson = await response.json();
+        errorMessage = errorJson.message || errorJson.error || errorMessage;
+      } catch {
+        const errorText = await response.text();
+        if (errorText) errorMessage = errorText;
+      }
+      throw new Error(errorMessage);
     }
 
     return response.json() as Promise<T>;
   }
 
-  // Common Endpoints
-  public getFeed(tab: 'for_you' | 'following', page = 1) {
-    return this.request(`/feed`, { params: { tab, page: String(page) } });
-  }
-
-  public toggleLike(videoId: string) {
-    return this.request(`/videos/${videoId}/like`, { method: 'POST' });
-  }
-
-  public toggleFollow(userId: string) {
-    return this.request(`/users/${userId}/follow`, { method: 'POST' });
-  }
-
-  public addComment(videoId: string, text: string) {
-    return this.request(`/videos/${videoId}/comments`, {
+  // --- Authentication Endpoints ---
+  public async signup(data: {
+    username: string;
+    name: string;
+    email: string;
+    password: string;
+    avatar?: string;
+  }): Promise<AuthResponse> {
+    const res = await this.request<AuthResponse>('/auth/signup', {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(data),
+    });
+    if (res.token) {
+      await this.setAuthToken(res.token);
+      await this.setStoredUser(res.user);
+    }
+    return res;
+  }
+
+  public async login(data: {
+    usernameOrEmail: string;
+    password: string;
+  }): Promise<AuthResponse> {
+    const res = await this.request<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    if (res.token) {
+      await this.setAuthToken(res.token);
+      await this.setStoredUser(res.user);
+    }
+    return res;
+  }
+
+  public async getMe(): Promise<{ user: any }> {
+    return this.request<{ user: any }>('/auth/me');
+  }
+
+  // --- Feed & Video Endpoints ---
+  public getFeed(tab: 'for_you' | 'following' = 'for_you', page = 1, limit = 10) {
+    return this.request<{
+      data: any[];
+      page: number;
+      limit: number;
+      total: number;
+      hasMore: boolean;
+    }>('/feed', {
+      params: { tab, page: String(page), limit: String(limit) },
     });
   }
 
-  public getCloudflareUploadUrl() {
-    return this.request<{ uploadUrl: string; streamId: string }>(`/uploads/stream-url`, {
+  public getVideo(id: string) {
+    return this.request<any>(`/videos/${id}`);
+  }
+
+  public toggleLike(videoId: string) {
+    return this.request<{ liked: boolean; likesCount: number }>(`/videos/${videoId}/like`, {
       method: 'POST',
+    });
+  }
+
+  public toggleBookmark(videoId: string) {
+    return this.request<{ bookmarked: boolean }>(`/videos/${videoId}/bookmark`, {
+      method: 'POST',
+    });
+  }
+
+  public toggleFollow(userId: string) {
+    return this.request<{ following: boolean }>(`/users/${userId}/follow`, {
+      method: 'POST',
+    });
+  }
+
+  // --- Comments Endpoints ---
+  public getComments(videoId: string) {
+    return this.request<any[]>(`/videos/${videoId}/comments`);
+  }
+
+  public addComment(videoId: string, text: string, parentId?: string) {
+    return this.request<any>(`/videos/${videoId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ text, parentId }),
+    });
+  }
+
+  public toggleCommentLike(commentId: string) {
+    return this.request<{ liked: boolean; likesCount: number }>(`/comments/${commentId}/like`, {
+      method: 'POST',
+    });
+  }
+
+  // --- Cloudflare Stream Direct Upload & Publish ---
+  public async getCloudflareUploadUrl(maxDurationSeconds = 600): Promise<DirectUploadResult> {
+    return this.request<DirectUploadResult>('/stream/direct-upload-url', {
+      method: 'POST',
+      body: JSON.stringify({ maxDurationSeconds }),
+    });
+  }
+
+  public async publishVideo(
+    videoId: string,
+    data: {
+      caption?: string;
+      soundTitle?: string;
+      soundAuthor?: string;
+      tags?: string[];
+      mentions?: string[];
+      mediaEdit?: any;
+      destination?: 'feed' | 'story' | 'both';
+      allowComments?: boolean;
+      allowDuet?: boolean;
+      allowStitch?: boolean;
+    },
+  ) {
+    return this.request<any>(`/videos/${videoId}/publish`, {
+      method: 'POST',
+      body: JSON.stringify(data),
     });
   }
 }
