@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Base API configuration (ready for Railway NestJS backend deployment)
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://api.laughhaus.railway.app';
+// Base API configuration (connected to live Railway production domain)
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://lh.laughhaus.me';
 const AUTH_TOKEN_KEY = 'laughhaus.auth_token';
 
 interface RequestOptions extends RequestInit {
