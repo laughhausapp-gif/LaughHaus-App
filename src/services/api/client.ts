@@ -79,10 +79,32 @@ export class ApiClient {
       url += `?${query}`;
     }
 
-    const response = await fetch(url, {
-      ...options,
-      headers,
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        ...options,
+        headers,
+      });
+    } catch (networkErr: any) {
+      // If primary custom domain is still propagating DNS, failover to railway.app domain
+      const fallbackBase = 'https://laughhausnew-backend-production.up.railway.app';
+      if (!this.baseUrl.includes('railway.app')) {
+        let fallbackUrl = `${fallbackBase}${cleanEndpoint}`;
+        if (options.params) {
+          fallbackUrl += `?${new URLSearchParams(options.params).toString()}`;
+        }
+        try {
+          response = await fetch(fallbackUrl, {
+            ...options,
+            headers,
+          });
+        } catch {
+          throw new Error('Unable to connect to LaughHaus servers. Please check your internet connection.');
+        }
+      } else {
+        throw new Error('Unable to connect to LaughHaus servers. Please check your internet connection.');
+      }
+    }
 
     if (!response.ok) {
       let errorMessage = `API Error ${response.status}`;

@@ -9,6 +9,7 @@ import {
   Platform,
   StatusBar,
   StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -19,6 +20,7 @@ import {
   Lock,
   Eye,
   EyeOff,
+  AlertCircle,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
@@ -39,10 +41,18 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async () => {
-    if (!email.trim() || !password.trim()) {
-      toast('Please enter your email and password');
+    setError(null);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+
+    if (!email.trim()) {
+      setError('Please enter your email or username');
+      return;
+    }
+    if (!password.trim()) {
+      setError('Please enter your password');
       return;
     }
 
@@ -58,7 +68,8 @@ export default function LoginScreen() {
       router.replace('/(tabs)');
     } catch (err: any) {
       setLoading(false);
-      toast(err?.message || 'Login failed. Please check your credentials.');
+      setError(err?.message || 'Invalid email/username or password. Please try again.');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
     }
   };
 
@@ -124,7 +135,10 @@ export default function LoginScreen() {
                   placeholder="Email address"
                   placeholderTextColor={colors.muted}
                   value={email}
-                  onChangeText={setEmail}
+                  onChangeText={(t) => {
+                    setEmail(t);
+                    if (error) setError(null);
+                  }}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   style={[styles.input, { color: colors.ink }]}
@@ -132,13 +146,16 @@ export default function LoginScreen() {
               </View>
 
               {/* Password */}
-              <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-                <Lock size={18} color={colors.muted} />
+              <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: error ? colors.brand : colors.line }]}>
+                <Lock size={18} color={error ? colors.brand : colors.muted} />
                 <TextInput
                   placeholder="Password"
                   placeholderTextColor={colors.muted}
                   value={password}
-                  onChangeText={setPassword}
+                  onChangeText={(t) => {
+                    setPassword(t);
+                    if (error) setError(null);
+                  }}
                   secureTextEntry={!showPassword}
                   style={[styles.input, { color: colors.ink }]}
                 />
@@ -155,6 +172,14 @@ export default function LoginScreen() {
                 </Pressable>
               </View>
 
+              {/* Inline Error Banner */}
+              {error && (
+                <View style={styles.errorBanner}>
+                  <AlertCircle size={16} color="#FF3045" style={{ marginRight: 6 }} />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              )}
+
               {/* Forgot Password Link */}
               <Pressable
                 onPress={() => toast('Password reset link sent to your email')}
@@ -170,12 +195,18 @@ export default function LoginScreen() {
                 style={({ pressed }) => [
                   styles.submitBtn,
                   { backgroundColor: colors.brand },
+                  loading && { opacity: 0.75 },
                   pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
                 ]}
               >
-                <Text style={styles.submitBtnText}>
-                  {loading ? 'Signing in...' : 'Sign in'}
-                </Text>
+                {loading ? (
+                  <View style={styles.loadingRow}>
+                    <ActivityIndicator size="small" color="#ffffff" />
+                    <Text style={styles.submitBtnText}>Signing in...</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.submitBtnText}>Sign in</Text>
+                )}
               </Pressable>
             </View>
 
@@ -384,5 +415,29 @@ const styles = StyleSheet.create({
     height: 3,
     borderRadius: 1.5,
     marginTop: 2,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 48, 69, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 48, 69, 0.3)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  errorText: {
+    color: '#FF3045',
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
 });
