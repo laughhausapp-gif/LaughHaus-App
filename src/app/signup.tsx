@@ -60,12 +60,34 @@ export default function SignUpScreen() {
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [username, setUsername] = useState('');
+  const [usernameTouched, setUsernameTouched] = useState(false);
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleFirstNameChange = (val: string) => {
+    setFirstName(val);
+    if (error) setError(null);
+    if (!usernameTouched) {
+      const cleanF = val.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      const cleanL = lastName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      setUsername(cleanL ? `${cleanF}_${cleanL}` : cleanF);
+    }
+  };
+
+  const handleLastNameChange = (val: string) => {
+    setLastName(val);
+    if (error) setError(null);
+    if (!usernameTouched) {
+      const cleanF = firstName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      const cleanL = val.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      setUsername(cleanF ? `${cleanF}_${cleanL}` : cleanL);
+    }
+  };
 
   const handleSubmit = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -76,6 +98,15 @@ export default function SignUpScreen() {
     }
     if (!lastName.trim()) {
       setError('Please enter your last name.');
+      return;
+    }
+    const cleanUsername = username.trim().toLowerCase().replace(/^@+/, '');
+    if (!cleanUsername || cleanUsername.length < 3) {
+      setError('Choose a username with at least 3 characters.');
+      return;
+    }
+    if (!/^[a-z0-9_.]+$/.test(cleanUsername)) {
+      setError('Username can only contain letters, numbers, underscores, and dots.');
       return;
     }
     if (!/^\S+@\S+\.\S+$/.test(email)) {
@@ -99,21 +130,18 @@ export default function SignUpScreen() {
     setLoading(true);
 
     try {
-      const cleanFirst = firstName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      const cleanLast = lastName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      const username = `${cleanFirst}_${cleanLast}_${Math.floor(100 + Math.random() * 900)}`;
       const fullName = `${firstName.trim()} ${lastName.trim()}`;
 
       const res = await api.signup({
         name: fullName,
-        username,
+        username: cleanUsername,
         email: email.trim().toLowerCase(),
         password,
       });
 
       setLoading(false);
       signIn(res.user);
-      toast(`Account created! Welcome, ${res.user.name || res.user.username}`);
+      toast(`Account created! Welcome, @${cleanUsername}`);
       router.replace('/(tabs)');
     } catch (err: any) {
       setLoading(false);
@@ -185,10 +213,7 @@ export default function SignUpScreen() {
                   placeholder="First name"
                   placeholderTextColor={colors.muted}
                   value={firstName}
-                  onChangeText={(val) => {
-                    setFirstName(val);
-                    if (error) setError(null);
-                  }}
+                  onChangeText={handleFirstNameChange}
                   autoCapitalize="words"
                   style={[styles.input, { color: colors.ink }]}
                 />
@@ -208,14 +233,37 @@ export default function SignUpScreen() {
                   placeholder="Last name"
                   placeholderTextColor={colors.muted}
                   value={lastName}
-                  onChangeText={(val) => {
-                    setLastName(val);
-                    if (error) setError(null);
-                  }}
+                  onChangeText={handleLastNameChange}
                   autoCapitalize="words"
                   style={[styles.input, { color: colors.ink }]}
                 />
               </View>
+            </View>
+
+            {/* Username Field */}
+            <View
+              style={[
+                styles.inputField,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: error && (!username.trim() || username.length < 3) ? colors.brand : colors.line,
+                },
+              ]}
+            >
+              <Text style={[styles.atPrefix, { color: colors.muted }]}>@</Text>
+              <TextInput
+                placeholder="Choose username"
+                placeholderTextColor={colors.muted}
+                value={username}
+                onChangeText={(val) => {
+                  setUsernameTouched(true);
+                  setUsername(val.toLowerCase().replace(/[^a-z0-9_.]/g, ''));
+                  if (error) setError(null);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[styles.input, { color: colors.ink }]}
+              />
             </View>
 
             {/* Email Address */}
@@ -477,6 +525,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  atPrefix: {
+    fontSize: 16,
+    fontWeight: '700',
+    paddingLeft: 2,
+    marginRight: -4,
   },
   input: {
     flex: 1,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   Share,
   Platform,
   StatusBar,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -32,10 +33,10 @@ import * as Haptics from 'expo-haptics';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { BottomSheet } from '../../components/ui/BottomSheet';
-import { videos } from '../../data/videos';
 import { resolveAsset } from '../../data/assets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_ITEM_SIZE = (SCREEN_WIDTH - 4) / 3;
@@ -52,21 +53,34 @@ export default function ProfileScreen() {
   );
   const [profileTab, setProfileTab] = useState<ProfileTab>('videos');
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  const [userVideos, setUserVideos] = useState<any[]>([]);
+  const [loadingVideos, setLoadingVideos] = useState(false);
+
+  const handle = (user?.username || 'user').replace(/^@+/, '');
+
+  useEffect(() => {
+    if (!signedIn || !user?.id) return;
+    setLoadingVideos(true);
+    api.getUserVideos(user.id)
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setUserVideos(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingVideos(false));
+  }, [signedIn, user?.id]);
 
   const myVideos =
     profileTab === 'videos'
-      ? videos.slice(0, 3)
-      : profileTab === 'reposts'
-      ? videos.slice(3)
-      : profileTab === 'likes'
-      ? videos.slice(1, 4)
+      ? userVideos
       : [];
 
   const handleShare = async () => {
     try {
-      const shareUrl = `https://laughhaus.com/@${user.username}`;
+      const shareUrl = `https://laughhaus.com/@${handle}`;
       await Share.share({
-        message: `Check out @${user.username} on LaughHaus: ${shareUrl}`,
+        message: `Check out @${handle} on LaughHaus: ${shareUrl}`,
         url: shareUrl,
       });
     } catch {
@@ -162,7 +176,7 @@ export default function ProfileScreen() {
         {/* Username */}
         <View style={styles.headerCenter}>
           <Text style={[styles.headerUsername, { color: colors.ink }]}>
-            @{user.username}
+            @{handle}
           </Text>
           {user.verified && <VerifiedBadge size={14} />}
         </View>
@@ -205,7 +219,7 @@ export default function ProfileScreen() {
 
           {/* User Name & Handle */}
           <Text style={[styles.name, { color: colors.ink }]}>{user.name}</Text>
-          <Text style={[styles.handle, { color: colors.muted }]}>@{user.username}</Text>
+          <Text style={[styles.handle, { color: colors.muted }]}>@{handle}</Text>
 
           {/* Stats Row */}
           <View style={styles.statsRow}>
@@ -381,23 +395,69 @@ export default function ProfileScreen() {
         </View>
 
         {/* Video Grid Feed */}
-        {myVideos.length === 0 ? (
+        {loadingVideos && profileTab === 'videos' ? (
+          <View style={[styles.emptyContainer, { minHeight: 200, justifyContent: 'center' }]}>
+            <ActivityIndicator size="small" color={colors.brand} />
+          </View>
+        ) : myVideos.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <Bookmark size={36} color={colors.muted} />
-            <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-              Nothing saved here yet
-            </Text>
-            <Text style={[styles.emptySubtitle, { color: colors.muted }]}>
-              Anything you save will show up here so it's easy to find again.
-            </Text>
-            <Button
-              variant="primary"
-              size="sm"
-              onPress={() => router.push('/(tabs)/discover' as any)}
-              style={{ marginTop: 14 }}
-            >
-              Find something fun
-            </Button>
+            {profileTab === 'videos' ? (
+              <>
+                <Grid size={36} color={colors.muted} />
+                <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+                  Share your first video
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: colors.muted }]}>
+                  Videos you upload or record will appear here for everyone to enjoy.
+                </Text>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onPress={() => router.push('/create' as any)}
+                  style={{ marginTop: 14 }}
+                >
+                  Create video
+                </Button>
+              </>
+            ) : profileTab === 'reposts' ? (
+              <>
+                <Repeat2 size={36} color={colors.muted} />
+                <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+                  No reposts yet
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: colors.muted }]}>
+                  Repost funny moments to share them with your followers.
+                </Text>
+              </>
+            ) : profileTab === 'likes' ? (
+              <>
+                <Heart size={36} color={colors.muted} />
+                <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+                  No liked videos yet
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: colors.muted }]}>
+                  Videos you like will appear here.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Bookmark size={36} color={colors.muted} />
+                <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+                  Nothing saved here yet
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: colors.muted }]}>
+                  Anything you save will show up here so it's easy to find again.
+                </Text>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onPress={() => router.push('/(tabs)/discover' as any)}
+                  style={{ marginTop: 14 }}
+                >
+                  Find something fun
+                </Button>
+              </>
+            )}
           </View>
         ) : (
           <View style={styles.gridContainer}>
@@ -436,7 +496,7 @@ export default function ProfileScreen() {
         open={shareSheetOpen}
         onClose={() => setShareSheetOpen(false)}
         title="Share profile"
-        subtitle={`@${user.username}`}
+        subtitle={`@${handle}`}
       >
         <View style={styles.shareSheetContent}>
           <Pressable

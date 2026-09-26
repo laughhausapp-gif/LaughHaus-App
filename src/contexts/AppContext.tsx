@@ -21,17 +21,22 @@ type NewNotification = Omit<Activity, 'id' | 'time' | 'unread'>;
 
 export function formatBackendUser(u: any): User {
   if (!u) return seedUser;
+  const cleanUsername = u.username ? u.username.replace(/^@+/, '') : 'user';
   return {
     id: u.id || seedUser.id,
-    name: u.name || seedUser.name,
-    username: u.username ? (u.username.startsWith('@') ? u.username : `@${u.username}`) : seedUser.username,
-    avatar: u.avatar || seedUser.avatar,
-    verified: u.verified ?? seedUser.verified,
-    followers: u.followersCount ? `${(u.followersCount / 1000).toFixed(1)}K` : seedUser.followers,
-    following: String(u.followingCount ?? seedUser.following),
-    likes: u.likesCount ? `${(u.likesCount / 1000).toFixed(1)}K` : seedUser.likes,
-    bio: u.bio ?? seedUser.bio,
-    website: u.website ?? seedUser.website,
+    name: u.name || cleanUsername,
+    username: cleanUsername,
+    avatar: u.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+    verified: Boolean(u.verified),
+    followers: u.followersCount != null && u.followersCount !== undefined
+      ? (u.followersCount >= 1000 ? `${(u.followersCount / 1000).toFixed(1)}K` : String(u.followersCount))
+      : '0',
+    following: String(u.followingCount ?? 0),
+    likes: u.likesCount != null && u.likesCount !== undefined
+      ? (u.likesCount >= 1000 ? `${(u.likesCount / 1000).toFixed(1)}K` : String(u.likesCount))
+      : '0',
+    bio: u.bio ?? '',
+    website: u.website ?? '',
     isFollowing: false,
     hasStory: false,
   };
@@ -136,10 +141,19 @@ export function AppProvider({
     clearAutoChange();
   }, [autoChange, clearAutoChange, t, toast]);
 
+  const updateUser = useCallback((updater: User | ((prev: User) => User)) => {
+    setUser((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      api.setStoredUser(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
   const signIn = useCallback((customUser?: any) => {
     if (customUser) {
       const formatted = formatBackendUser(customUser);
       setUser(formatted);
+      api.setStoredUser(customUser).catch(() => {});
     }
     setSignedIn(true);
     AsyncStorage.setItem(AUTH_STORAGE_KEY, 'true').catch(() => {});
@@ -209,7 +223,7 @@ export function AppProvider({
     () => ({
       signedIn,
       user,
-      setUser,
+      setUser: updateUser,
       signIn,
       signOut,
       guard,
@@ -226,6 +240,7 @@ export function AppProvider({
     [
       signedIn,
       user,
+      updateUser,
       signIn,
       signOut,
       guard,

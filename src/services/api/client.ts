@@ -85,7 +85,7 @@ export class ApiClient {
         ...options,
         headers,
       });
-    } catch (networkErr: any) {
+    } catch {
       // If primary custom domain is still propagating DNS, failover to railway.app domain
       const fallbackBase = 'https://laughhausnew-backend-production.up.railway.app';
       if (!this.baseUrl.includes('railway.app')) {
@@ -218,6 +218,28 @@ export class ApiClient {
       method: 'POST',
       body: JSON.stringify({ maxDurationSeconds }),
     });
+  }
+
+  public async updateProfile(data: {
+    name?: string;
+    username?: string;
+    bio?: string;
+    website?: string;
+    avatar?: string;
+  }) {
+    const updated = await this.request<any>('/users/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+    const current = await this.getStoredUser();
+    if (current) {
+      await this.setStoredUser({ ...current, ...updated });
+    }
+    return updated;
+  }
+
+  public async getUserVideos(userId: string) {
+    return this.request<any[]>(`/users/${userId}/videos`);
   }
 
   public async publishVideo(
