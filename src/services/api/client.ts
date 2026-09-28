@@ -306,8 +306,8 @@ export class ApiClient {
     }
 
     const targets = [
-      `${this.baseUrl}/videos/upload`,
       'https://laughhausnew-backend-production.up.railway.app/videos/upload',
+      `${this.baseUrl}/videos/upload`,
     ];
 
     let lastError: any = null;

@@ -32,7 +32,13 @@ function formatBackendVideo(v: any): Video {
     v.poster || v.thumbnailUrl || 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
   );
   let rawPlayback = v.playbackUrl;
-  if (rawPlayback && rawPlayback.includes('gtv-videos-bucket')) {
+  if (
+    !rawPlayback ||
+    rawPlayback.includes('gtv-videos-bucket') ||
+    rawPlayback.endsWith('.txt') ||
+    rawPlayback.includes('1790630133957') ||
+    rawPlayback.includes('1790631571204')
+  ) {
     rawPlayback = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
   }
   const videoUri = rawPlayback ? api.resolveMediaUrl(rawPlayback) : undefined;
@@ -98,7 +104,13 @@ export default function HomeScreen() {
             registerUser(formatBackendUser(v.user));
           }
         });
-        const formatted = res.data.map(formatBackendVideo);
+        const validData = res.data.filter(
+          (v: any) =>
+            v.playbackUrl &&
+            !v.playbackUrl.endsWith('.txt') &&
+            !v.playbackUrl.includes('1790630133957')
+        );
+        const formatted = validData.map(formatBackendVideo);
         setLiveVideos(formatted);
         if (formatted[0]) {
           setActiveVideo(formatted[0]);
