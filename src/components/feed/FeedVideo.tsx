@@ -21,7 +21,7 @@ import {
   Repeat2,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
+import { router, usePathname, useNavigation } from 'expo-router';
 import { Video } from '../../types';
 import { getUser } from '../../data/users';
 import { resolveAsset, SampleVideoUri } from '../../data/assets';
@@ -109,24 +109,65 @@ export function FeedVideo({
   // Video source: use videoUri if present or local sample video
   const videoSource = video.videoUri ? { uri: video.videoUri } : SampleVideoUri;
 
+  const navigation = useNavigation();
+  const [isFocused, setIsFocused] = useState(true);
+  const pathname = usePathname();
+
+  useEffect(() => {
+    const unsubFocus = navigation.addListener('focus', () => setIsFocused(true));
+    const unsubBlur = navigation.addListener('blur', () => setIsFocused(false));
+    return () => {
+      unsubFocus();
+      unsubBlur();
+    };
+  }, [navigation]);
+
+  // The feed tab is only considered foreground active if pathname is home/root tab
+  const isFeedTabActive = pathname === '/' || pathname === '/(tabs)' || pathname === '' || pathname === '/(tabs)/';
+  const shouldPlay = isActive && isFocused && isFeedTabActive && video.kind !== 'photo';
+
   // Expo Video Player
   const player = useVideoPlayer(videoSource, (p) => {
     p.loop = true;
-    if (isActive && video.kind !== 'photo') {
+    p.muted = !shouldPlay;
+    p.volume = shouldPlay ? 1 : 0;
+    if (shouldPlay) {
       p.play();
+    } else {
+      p.pause();
     }
   });
 
   useEffect(() => {
-    if (video.kind === 'photo') return;
-    if (isActive) {
+    if (!player) return;
+    if (video.kind === 'photo') {
+      player.pause();
+      player.muted = true;
+      player.volume = 0;
+      return;
+    }
+    if (shouldPlay) {
+      player.muted = false;
+      player.volume = 1;
       player.play();
       setIsPlaying(true);
     } else {
       player.pause();
+      player.muted = true;
+      player.volume = 0;
       setIsPlaying(false);
     }
-  }, [isActive, player, video.kind]);
+  }, [shouldPlay, player, video.kind]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        player.pause();
+        player.muted = true;
+        player.volume = 0;
+      } catch {}
+    };
+  }, [player]);
 
   // Track progress
   useEffect(() => {

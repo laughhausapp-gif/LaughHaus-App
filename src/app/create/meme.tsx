@@ -21,17 +21,15 @@ import { MediaToolPanel } from '../../components/media/MediaToolPanel';
 import { useMediaEdit } from '../../hooks/useMediaEdit';
 import { useApp } from '../../contexts/AppContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { posters } from '../../data/videos';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const templates = ['Top text', 'Top and bottom', 'Caption bar', 'Two panel'];
-const memeBases = [
-  posters.puppy,
-  posters.friends,
-  posters.food,
-  posters.dance,
-  posters.travel,
+const sampleMemeTemplates = [
+  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1517849845537-4d257902454a?w=800&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=800&auto=format&fit=crop&q=80',
 ];
 
 export default function MemeScreen() {
@@ -47,7 +45,7 @@ export default function MemeScreen() {
   const [template, setTemplate] = useState('Top and bottom');
   const [top, setTop] = useState('When the video finally uploads');
   const [bottom, setBottom] = useState('on the first try');
-  const [base, setBase] = useState(memeBases[0]);
+  const [base, setBase] = useState(sampleMemeTemplates[0]);
   const [panel, setPanel] = useState<'Text' | 'Filters'>('Text');
 
   const pickImage = async () => {
@@ -112,7 +110,7 @@ export default function MemeScreen() {
               <View style={styles.twoPanelDivider} />
               <View style={{ flex: 1, height: '100%' }}>
                 <MediaCanvas
-                  src={memeBases[(memeBases.indexOf(base) + 1) % memeBases.length]}
+                  src={base}
                   edit={{ ...api.edit, texts: [] }}
                   style={{ width: '100%', height: '100%' }}
                 />
@@ -252,7 +250,7 @@ export default function MemeScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 10, paddingVertical: 4 }}
             >
-              {memeBases.map((src, idx) => {
+              {sampleMemeTemplates.map((src, idx) => {
                 const isSelected = base === src;
                 return (
                   <Pressable

@@ -59,6 +59,8 @@ export function MediaToolPanel({ src, api, panel, tone = 'light' }: MediaToolPan
                   edit={{ ...defaultEdit, filter: item.name }}
                   style={styles.fullSize}
                   textScale={0.3}
+                  isThumbnail={true}
+                  muted={true}
                 />
               </View>
               <Text
@@ -103,6 +105,8 @@ export function MediaToolPanel({ src, api, panel, tone = 'light' }: MediaToolPan
                   edit={{ ...api.edit, texts: [], effect: item.id }}
                   style={styles.fullSize}
                   textScale={0.3}
+                  isThumbnail={true}
+                  muted={true}
                 />
               </View>
               <Text

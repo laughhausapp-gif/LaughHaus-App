@@ -35,7 +35,6 @@ export default function CreateIndexScreen() {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         toast('Gallery permission is required to upload videos');
-        navigateTo('/editor');
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -49,8 +48,32 @@ export default function CreateIndexScreen() {
           params: { src: result.assets[0].uri, kind: 'video' },
         });
       }
+    } catch (e) {
+      console.warn('Video pick error', e);
+    }
+  };
+
+  const handleUploadPhoto = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        toast('Gallery permission is required to upload photos');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        quality: 0.9,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        router.push({
+          pathname: '/create/photo',
+          params: { initialImages: JSON.stringify(result.assets.map((a) => a.uri)) },
+        });
+      }
     } catch {
-      navigateTo('/editor');
+      navigateTo('/create/photo');
     }
   };
 
@@ -121,7 +144,7 @@ export default function CreateIndexScreen() {
 
         {/* Photo Post Option */}
         <Pressable
-          onPress={() => navigateTo('/create/photo')}
+          onPress={handleUploadPhoto}
           style={({ pressed }) => [
             styles.optionCard,
             styles.secondaryCard,

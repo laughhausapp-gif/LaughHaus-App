@@ -24,15 +24,12 @@ import {
   Image as ImageIcon,
   Gauge,
 } from 'lucide-react-native';
-import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { MediaCanvas } from '../components/media/MediaCanvas';
 import { defaultEdit, mediaEffects, mediaFilters } from '../data/mediaFilters';
 import { EffectId } from '../types/media';
-import { posters } from '../data/videos';
-import { resolveAsset } from '../data/assets';
 
 const durations = ['15s', '30s', '60s', '3m', '5m', '10m'];
 
@@ -100,6 +97,10 @@ export default function CameraScreen() {
 
   const toEditor = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (!recordedUri && clips.length === 0) {
+      Alert.alert('No video recorded', 'Please record a clip or choose one from your gallery first.');
+      return;
+    }
     router.push({
       pathname: '/editor',
       params: {
@@ -255,11 +256,10 @@ export default function CameraScreen() {
             mode="video"
           />
         ) : (
-          <Image
-            source={resolveAsset(posters.dance)}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-          />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: '#111111', justifyContent: 'center', alignItems: 'center' }]}>
+            <Camera size={44} color="#555555" />
+            <Text style={{ color: '#888888', marginTop: 12, fontSize: 14 }}>Camera access required</Text>
+          </View>
         )}
       </View>
 
@@ -425,11 +425,12 @@ export default function CameraScreen() {
                     ]}
                   >
                     <MediaCanvas
-                      src={posters.dance}
+                      src={recordedUri || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80'}
                       edit={item.edit}
                       style={{ width: '100%', height: '100%' }}
                       textScale={0.3}
                       isThumbnail
+                      muted
                     />
                   </View>
                   <Text
@@ -474,12 +475,8 @@ export default function CameraScreen() {
         <View style={styles.controlsRow}>
           {/* Gallery Button */}
           <Pressable onPress={handleGallery} style={styles.auxControl}>
-            <View style={styles.galleryThumb}>
-              <Image
-                source={resolveAsset(posters.travel)}
-                style={{ width: '100%', height: '100%' }}
-                contentFit="cover"
-              />
+            <View style={[styles.galleryThumb, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#222222' }]}>
+              <ImageIcon size={20} color="#ffffff" />
             </View>
             <Text style={styles.auxLabel}>Gallery</Text>
           </Pressable>

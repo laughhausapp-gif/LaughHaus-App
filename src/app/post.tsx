@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,9 @@ import {
   Platform,
   StatusBar,
   Switch,
+  KeyboardAvoidingView,
+  TouchableWithoutFeedback,
+  Keyboard,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -31,7 +34,6 @@ import { BottomSheet } from '../components/ui/BottomSheet';
 import { defaultEdit } from '../data/mediaFilters';
 import { useApp } from '../contexts/AppContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { posters } from '../data/videos';
 import { EditedMedia, EffectId } from '../types/media';
 import { api } from '../services/api/client';
 
@@ -94,7 +96,7 @@ export default function PostCreateScreen() {
   }>();
 
   const media: EditedMedia = {
-    src: params.src || posters.dance,
+    src: params.src || '',
     kind: params.kind || 'video',
     edit: {
       ...defaultEdit,
@@ -106,6 +108,7 @@ export default function PostCreateScreen() {
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({
     'Allow comments': true,
     'Allow reposts': true,
@@ -117,28 +120,69 @@ export default function PostCreateScreen() {
   const [chooserOpen, setChooserOpen] = useState(false);
   const [destination, setDestination] = useState<Destination>('feed');
 
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => setIsKeyboardVisible(true)
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setIsKeyboardVisible(false)
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
   const startPublish = async (target: Destination) => {
+    Keyboard.dismiss();
     setChooserOpen(false);
     setDestination(target);
+
+    const token = await api.getAuthToken();
+    if (!token) {
+      toast('Please sign in to publish your post');
+      router.push('/login' as any);
+      return;
+    }
+
+    if (!media.src) {
+      toast('No media selected to publish');
+      return;
+    }
+
     setUploading(true);
-    setProgress(20);
+    setProgress(15);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 
+    // Active progress timer to animate smoothly while upload is sending
+    const progressTimer = setInterval(() => {
+      setProgress((prev) => (prev < 88 ? prev + 3 : prev < 95 ? prev + 1 : prev));
+    }, 280);
+
     try {
-      const token = await api.getAuthToken();
-      if (token) {
-        setProgress(45);
+      const isLocalFile =
+        media.src.startsWith('file://') ||
+        media.src.startsWith('content://') ||
+        media.src.startsWith('ph://') ||
+        media.src.startsWith('/');
 
-        const isLocalFile =
-          media.src &&
-          (media.src.startsWith('file://') ||
-            media.src.startsWith('content://') ||
-            media.src.startsWith('ph://'));
-
-        if (isLocalFile) {
-          setProgress(70);
-          // Upload real video or photo directly to backend with filter & metadata
-          await api.uploadMediaFile(media.src, media.kind, {
+      if (isLocalFile) {
+        // Upload real video or photo directly to backend with filter & metadata
+        await api.uploadMediaFile(media.src, media.kind, {
+          caption,
+          destination: target,
+          mediaEdit: media.edit,
+          allowComments: permissions['Allow comments'],
+          allowDuet: permissions['Allow Duet'],
+          allowStitch: permissions['Allow Stitch'],
+        });
+      } else {
+        // Pre-hosted media / Cloudflare Stream fallback
+        const uploadRes = await api.getCloudflareUploadUrl(600).catch(() => null);
+        if (uploadRes?.videoId) {
+          await api.publishVideo(uploadRes.videoId, {
             caption,
             destination: target,
             mediaEdit: media.edit,
@@ -146,31 +190,25 @@ export default function PostCreateScreen() {
             allowDuet: permissions['Allow Duet'],
             allowStitch: permissions['Allow Stitch'],
           });
-        } else {
-          // Cloudflare Stream upload ticket
-          setProgress(60);
-          const uploadRes = await api.getCloudflareUploadUrl(600).catch(() => null);
-          if (uploadRes?.videoId) {
-            await api.publishVideo(uploadRes.videoId, {
-              caption,
-              destination: target,
-              mediaEdit: media.edit,
-              allowComments: permissions['Allow comments'],
-              allowDuet: permissions['Allow Duet'],
-              allowStitch: permissions['Allow Stitch'],
-            }).catch(() => null);
-          }
         }
       }
-    } catch (err: any) {
-      console.warn('Publish error:', err?.message);
-    }
 
-    setProgress(100);
-    setTimeout(() => {
-      toast(destinationMessages[target]);
-      router.replace(target === 'story' ? '/(tabs)' : '/(tabs)/profile');
-    }, 400);
+      clearInterval(progressTimer);
+      setProgress(100);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setTimeout(() => {
+        setUploading(false);
+        toast(destinationMessages[target]);
+        router.replace(target === 'story' ? '/(tabs)' : '/(tabs)/profile');
+      }, 500);
+    } catch (err: any) {
+      clearInterval(progressTimer);
+      setUploading(false);
+      setProgress(0);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      console.warn('Publish error:', err?.message || err);
+      toast(err?.message || 'Failed to upload post. Please try again.');
+    }
   };
 
   const togglePermission = (key: string) => {
@@ -185,179 +223,222 @@ export default function PostCreateScreen() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: topPadding + 4, borderBottomColor: colors.line }]}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => {
+            Keyboard.dismiss();
+            router.back();
+          }}
           hitSlop={12}
           style={styles.closeBtn}
         >
           <X size={22} color={colors.ink} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.ink }]}>New post</Text>
-        <View style={{ width: 36 }} />
+        <View style={styles.headerRight}>
+          {isKeyboardVisible ? (
+            <Pressable
+              onPress={() => Keyboard.dismiss()}
+              hitSlop={8}
+              style={[styles.doneBtn, { backgroundColor: colors.surface2 }]}
+            >
+              <Text style={[styles.doneBtnText, { color: colors.brand }]}>Done</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              disabled={uploading || !media.src}
+              onPress={() => {
+                Keyboard.dismiss();
+                setChooserOpen(true);
+              }}
+              style={[
+                styles.headerPostBtn,
+                { backgroundColor: colors.brand },
+                (uploading || !media.src) && { opacity: 0.5 },
+              ]}
+            >
+              <Text style={styles.headerPostBtnText}>Post</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 32 }}
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 10 : 0}
       >
-        {/* Caption & Thumbnail Row */}
-        <View style={styles.topRow}>
-          <TextInput
-            multiline
-            placeholder="Say something about this. Add #hashtags to help people find it."
-            placeholderTextColor={colors.muted}
-            value={caption}
-            onChangeText={setCaption}
-            style={[styles.captionInput, { color: colors.ink }]}
-          />
-          <Pressable
-            onPress={() => router.back()}
-            style={[styles.thumbPreviewBox, { backgroundColor: colors.surface2 }]}
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+          <ScrollView
+            contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 48 }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
           >
-            <MediaCanvas
-              src={media.src}
-              edit={media.edit}
-              style={{ width: '100%', height: '100%' }}
-              textScale={0.25}
-            />
-            <View style={styles.editBadge}>
-              <Text style={styles.editBadgeText}>
-                {media.kind === 'photo' ? 'Edit photo' : 'Edit video'}
-              </Text>
-            </View>
-          </Pressable>
-        </View>
-
-        {/* Quick Tag Pills */}
-        <View style={[styles.quickTagsBar, { borderColor: colors.line }]}>
-          <Pressable
-            onPress={() =>
-              setCaption((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}#`)
-            }
-            style={styles.quickTagBtn}
-          >
-            <Hash size={16} color={colors.brand} />
-            <Text style={[styles.quickTagText, { color: colors.ink }]}>Hashtags</Text>
-          </Pressable>
-          <Pressable
-            onPress={() =>
-              setCaption((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@`)
-            }
-            style={styles.quickTagBtn}
-          >
-            <AtSign size={16} color={colors.brand} />
-            <Text style={[styles.quickTagText, { color: colors.ink }]}>Tag people</Text>
-          </Pressable>
-        </View>
-
-        {/* Meta Row Settings */}
-        <View style={styles.settingsSection}>
-          <Pressable
-            onPress={() => toast('Location set to Lisbon')}
-            style={[styles.settingRow, { borderBottomColor: colors.line }]}
-          >
-            <View style={styles.settingRowLeft}>
-              <MapPin size={20} color={colors.muted} />
-              <Text style={[styles.settingRowLabel, { color: colors.ink }]}>Add location</Text>
-            </View>
-            <View style={styles.settingRowRight}>
-              <Text style={[styles.settingRowValue, { color: colors.muted }]}>Lisbon</Text>
-              <ChevronRight size={18} color={colors.muted} />
-            </View>
-          </Pressable>
-
-          <Pressable
-            onPress={() => toast('Audience set to Everyone')}
-            style={[styles.settingRow, { borderBottomColor: colors.line }]}
-          >
-            <View style={styles.settingRowLeft}>
-              <Globe size={20} color={colors.muted} />
-              <Text style={[styles.settingRowLabel, { color: colors.ink }]}>Audience</Text>
-            </View>
-            <View style={styles.settingRowRight}>
-              <Text style={[styles.settingRowValue, { color: colors.muted }]}>Everyone</Text>
-              <ChevronRight size={18} color={colors.muted} />
-            </View>
-          </Pressable>
-
-          <View style={[styles.settingRow, { borderBottomColor: colors.line }]}>
-            <View style={styles.settingRowLeft}>
-              <Settings size={20} color={colors.muted} />
-              <Text style={[styles.settingRowLabel, { color: colors.ink }]}>Advanced settings</Text>
-            </View>
-            <View style={[styles.badgePill, { backgroundColor: colors.surface2 }]}>
-              <Text style={[styles.badgeText, { color: colors.brand }]}>Coming soon</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Permission Toggles */}
-        <View style={styles.togglesSection}>
-          {permissionKeys.map((key) => (
-            <View
-              key={key}
-              style={[styles.toggleRow, { borderBottomColor: colors.line }]}
-            >
-              <Text style={[styles.toggleLabel, { color: colors.ink }]}>{key}</Text>
-              <Switch
-                value={permissions[key]}
-                onValueChange={() => togglePermission(key)}
-                trackColor={{ false: colors.surface2, true: colors.brand }}
-                thumbColor="#ffffff"
+            {/* Caption & Thumbnail Row */}
+            <View style={styles.topRow}>
+              <TextInput
+                multiline
+                placeholder="Say something about this. Add #hashtags to help people find it."
+                placeholderTextColor={colors.muted}
+                value={caption}
+                onChangeText={setCaption}
+                style={[styles.captionInput, { color: colors.ink }]}
               />
+              <Pressable
+                onPress={() => router.back()}
+                style={[styles.thumbPreviewBox, { backgroundColor: colors.surface2 }]}
+              >
+                <MediaCanvas
+                  src={media.src}
+                  edit={media.edit}
+                  style={{ width: '100%', height: '100%' }}
+                  textScale={0.25}
+                  isThumbnail={true}
+                  muted={true}
+                />
+                <View style={styles.editBadge}>
+                  <Text style={styles.editBadgeText}>
+                    {media.kind === 'photo' ? 'Edit photo' : 'Edit video'}
+                  </Text>
+                </View>
+              </Pressable>
             </View>
-          ))}
-        </View>
 
-        {/* Upload Progress Bar if active */}
-        {uploading && (
-          <View style={styles.uploadProgressBox}>
-            <View style={styles.progressHeader}>
-              <UploadCloud size={16} color={colors.brand} />
-              <Text style={[styles.progressHeaderText, { color: colors.ink }]}>
-                {progress >= 100 ? 'Posted. Nice one.' : `Uploading ${progress}%`}
-              </Text>
+            {/* Quick Tag Pills */}
+            <View style={[styles.quickTagsBar, { borderColor: colors.line }]}>
+              <Pressable
+                onPress={() =>
+                  setCaption((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}#`)
+                }
+                style={styles.quickTagBtn}
+              >
+                <Hash size={16} color={colors.brand} />
+                <Text style={[styles.quickTagText, { color: colors.ink }]}>Hashtags</Text>
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  setCaption((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@`)
+                }
+                style={styles.quickTagBtn}
+              >
+                <AtSign size={16} color={colors.brand} />
+                <Text style={[styles.quickTagText, { color: colors.ink }]}>Tag people</Text>
+              </Pressable>
             </View>
-            <View style={[styles.progressBarTrack, { backgroundColor: colors.surface2 }]}>
-              <View
+
+            {/* Meta Row Settings */}
+            <View style={styles.settingsSection}>
+              <Pressable
+                onPress={() => toast('Location set to Lisbon')}
+                style={[styles.settingRow, { borderBottomColor: colors.line }]}
+              >
+                <View style={styles.settingRowLeft}>
+                  <MapPin size={20} color={colors.muted} />
+                  <Text style={[styles.settingRowLabel, { color: colors.ink }]}>Add location</Text>
+                </View>
+                <View style={styles.settingRowRight}>
+                  <Text style={[styles.settingRowValue, { color: colors.muted }]}>Lisbon</Text>
+                  <ChevronRight size={18} color={colors.muted} />
+                </View>
+              </Pressable>
+
+              <Pressable
+                onPress={() => toast('Audience set to Everyone')}
+                style={[styles.settingRow, { borderBottomColor: colors.line }]}
+              >
+                <View style={styles.settingRowLeft}>
+                  <Globe size={20} color={colors.muted} />
+                  <Text style={[styles.settingRowLabel, { color: colors.ink }]}>Audience</Text>
+                </View>
+                <View style={styles.settingRowRight}>
+                  <Text style={[styles.settingRowValue, { color: colors.muted }]}>Everyone</Text>
+                  <ChevronRight size={18} color={colors.muted} />
+                </View>
+              </Pressable>
+
+              <View style={[styles.settingRow, { borderBottomColor: colors.line }]}>
+                <View style={styles.settingRowLeft}>
+                  <Settings size={20} color={colors.muted} />
+                  <Text style={[styles.settingRowLabel, { color: colors.ink }]}>Advanced settings</Text>
+                </View>
+                <View style={[styles.badgePill, { backgroundColor: colors.surface2 }]}>
+                  <Text style={[styles.badgeText, { color: colors.brand }]}>Coming soon</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Permission Toggles */}
+            <View style={styles.togglesSection}>
+              {permissionKeys.map((key) => (
+                <View
+                  key={key}
+                  style={[styles.toggleRow, { borderBottomColor: colors.line }]}
+                >
+                  <Text style={[styles.toggleLabel, { color: colors.ink }]}>{key}</Text>
+                  <Switch
+                    value={permissions[key]}
+                    onValueChange={() => togglePermission(key)}
+                    trackColor={{ false: colors.surface2, true: colors.brand }}
+                    thumbColor="#ffffff"
+                  />
+                </View>
+              ))}
+            </View>
+
+            {/* Upload Progress Bar if active */}
+            {uploading && (
+              <View style={styles.uploadProgressBox}>
+                <View style={styles.progressHeader}>
+                  <UploadCloud size={16} color={colors.brand} />
+                  <Text style={[styles.progressHeaderText, { color: colors.ink }]}>
+                    {progress >= 100 ? 'Posted. Nice one.' : `Uploading ${progress}%`}
+                  </Text>
+                </View>
+                <View style={[styles.progressBarTrack, { backgroundColor: colors.surface2 }]}>
+                  <View
+                    style={[
+                      styles.progressBarFill,
+                      { width: `${progress}%`, backgroundColor: colors.brand },
+                    ]}
+                  />
+                </View>
+              </View>
+            )}
+
+            {/* Action Buttons */}
+            <View style={styles.actionButtonsRow}>
+              <Pressable
+                disabled={uploading}
+                onPress={() => {
+                  toast('Saved to drafts');
+                  router.push('/studio' as any);
+                }}
                 style={[
-                  styles.progressBarFill,
-                  { width: `${progress}%`, backgroundColor: colors.brand },
+                  styles.draftBtn,
+                  { backgroundColor: colors.surface },
+                  uploading && { opacity: 0.5 },
                 ]}
-              />
+              >
+                <Text style={[styles.draftBtnText, { color: colors.ink }]}>Save Draft</Text>
+              </Pressable>
+
+              <Pressable
+                disabled={uploading || !media.src}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setChooserOpen(true);
+                }}
+                style={[
+                  styles.postBtn,
+                  { backgroundColor: colors.brand },
+                  (uploading || !media.src) && { opacity: 0.5 },
+                ]}
+              >
+                <Text style={styles.postBtnText}>Post</Text>
+              </Pressable>
             </View>
-          </View>
-        )}
-
-        {/* Action Buttons */}
-        <View style={styles.actionButtonsRow}>
-          <Pressable
-            disabled={uploading}
-            onPress={() => {
-              toast('Saved to drafts');
-              router.push('/studio' as any);
-            }}
-            style={[
-              styles.draftBtn,
-              { backgroundColor: colors.surface },
-              uploading && { opacity: 0.5 },
-            ]}
-          >
-            <Text style={[styles.draftBtnText, { color: colors.ink }]}>Save Draft</Text>
-          </Pressable>
-
-          <Pressable
-            disabled={uploading}
-            onPress={() => setChooserOpen(true)}
-            style={[
-              styles.postBtn,
-              { backgroundColor: colors.brand },
-              uploading && { opacity: 0.5 },
-            ]}
-          >
-            <Text style={styles.postBtnText}>Post</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
+          </ScrollView>
+        </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
 
       {/* Destination Chooser BottomSheet */}
       <BottomSheet
@@ -441,6 +522,29 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 16,
+    fontWeight: '700',
+  },
+  headerRight: {
+    minWidth: 56,
+    alignItems: 'flex-end',
+  },
+  doneBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  doneBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  headerPostBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  headerPostBtnText: {
+    color: '#ffffff',
+    fontSize: 13,
     fontWeight: '700',
   },
   topRow: {

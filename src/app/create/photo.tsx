@@ -10,7 +10,7 @@ import {
   StatusBar,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   Crop,
   ImagePlus,
@@ -28,7 +28,6 @@ import { MediaPanel, MediaToolPanel } from '../../components/media/MediaToolPane
 import { useMediaEdit } from '../../hooks/useMediaEdit';
 import { useApp } from '../../contexts/AppContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { posters } from '../../data/videos';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -58,19 +57,25 @@ export default function PhotoPostScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
 
+  const params = useLocalSearchParams<{ initialImages?: string; src?: string }>();
   const api = useMediaEdit();
-  const [images, setImages] = useState<string[]>([
-    posters.travel,
-    posters.friends,
-    posters.food,
-  ]);
+  const [images, setImages] = useState<string[]>(() => {
+    if (params.initialImages) {
+      try {
+        const parsed = JSON.parse(params.initialImages);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch {}
+    }
+    if (params.src) return [params.src];
+    return [];
+  });
   const [selected, setSelected] = useState(0);
   const [tool, setTool] = useState<PhotoTool>('Filters');
   const [ratio, setRatio] = useState('1:1');
   const [rotation, setRotation] = useState(0);
 
   const aspect = ratios.find((r) => r.label === ratio)?.value ?? 1;
-  const current = images[Math.min(selected, images.length - 1)];
+  const current = images.length > 0 ? images[Math.min(selected, images.length - 1)] : null;
 
   const pickImages = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -93,6 +98,10 @@ export default function PhotoPostScreen() {
 
   const next = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (images.length === 0 || !images[0]) {
+      toast('Please select at least one photo');
+      return;
+    }
     router.push({
       pathname: '/post',
       params: {
@@ -129,33 +138,57 @@ export default function PhotoPostScreen() {
       >
         {/* Preview Container */}
         <View style={[styles.previewArea, { backgroundColor: colors.surface2 }]}>
-          <View
-            style={[
-              styles.canvasWrapper,
-              {
-                aspectRatio: aspect,
-                transform: [{ rotate: `${rotation}deg` }],
-              },
-            ]}
-          >
-            <MediaCanvas
-              src={current}
-              edit={api.edit}
-              style={{ width: '100%', height: '100%' }}
-              editable={tool === 'Text'}
-              selectedText={api.selectedText}
-              onSelectText={api.setSelectedText}
-              onMoveText={(id, x, y) => api.updateText(id, { x, y })}
-            />
+          {current ? (
+            <View
+              style={[
+                styles.canvasWrapper,
+                {
+                  aspectRatio: aspect,
+                  transform: [{ rotate: `${rotation}deg` }],
+                },
+              ]}
+            >
+              <MediaCanvas
+                src={current}
+                edit={api.edit}
+                style={{ width: '100%', height: '100%' }}
+                editable={tool === 'Text'}
+                selectedText={api.selectedText}
+                onSelectText={api.setSelectedText}
+                onMoveText={(id, x, y) => api.updateText(id, { x, y })}
+              />
 
-            {images.length > 1 && (
-              <View style={styles.countBadge}>
-                <Text style={styles.countBadgeText}>
-                  {selected + 1}/{images.length}
-                </Text>
-              </View>
-            )}
-          </View>
+              {images.length > 1 && (
+                <View style={styles.countBadge}>
+                  <Text style={styles.countBadgeText}>
+                    {selected + 1}/{images.length}
+                  </Text>
+                </View>
+              )}
+            </View>
+          ) : (
+            <Pressable
+              onPress={pickImages}
+              style={[
+                styles.canvasWrapper,
+                {
+                  aspectRatio: 1,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  backgroundColor: colors.surface,
+                  borderRadius: 16,
+                },
+              ]}
+            >
+              <ImagePlus size={36} color={colors.brand} />
+              <Text style={{ color: colors.ink, fontWeight: 'bold', marginTop: 12, fontSize: 16 }}>
+                Tap to select photos
+              </Text>
+              <Text style={{ color: colors.muted, marginTop: 4, fontSize: 13 }}>
+                Choose one or more photos from your gallery
+              </Text>
+            </Pressable>
+          )}
         </View>
 
         {/* Thumbnails Carousel */}
@@ -244,7 +277,7 @@ export default function PhotoPostScreen() {
               </Pressable>
             </View>
           ) : (
-            <MediaToolPanel src={current} api={api} panel={tool} tone="light" />
+            <MediaToolPanel src={current || ''} api={api} panel={tool} tone="light" />
           )}
         </View>
 

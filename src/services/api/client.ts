@@ -269,10 +269,13 @@ export class ApiClient {
     },
   ) {
     const token = await this.getAuthToken();
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+    if (!token) {
+      throw new Error('You must be signed in to upload posts. Please log in.');
     }
+
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+    };
 
     const parameters: Record<string, string> = {
       kind,
@@ -285,64 +288,107 @@ export class ApiClient {
     if (extraData?.allowDuet !== undefined) parameters.allowDuet = String(extraData.allowDuet);
     if (extraData?.allowStitch !== undefined) parameters.allowStitch = String(extraData.allowStitch);
 
-    // 1. Try FileSystem.uploadAsync for native file URIs
+    // Normalize URI: if iOS Photos asset (ph://) or Android content://, copy to local cache directory first
+    let uploadUri = fileUri;
+    const ext = kind === 'photo' ? 'jpg' : 'mp4';
     if (
-      fileUri.startsWith('file://') ||
       fileUri.startsWith('ph://') ||
-      fileUri.startsWith('content://')
+      fileUri.startsWith('content://') ||
+      fileUri.startsWith('assets-library://')
     ) {
       try {
-        const uploadResult = await FileSystem.uploadAsync(
-          `${this.baseUrl}/videos/upload`,
-          fileUri,
-          {
-            httpMethod: 'POST',
-            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-            fieldName: 'file',
-            headers,
-            parameters,
-          },
-        );
+        const dest = `${FileSystem.cacheDirectory}laughhaus_upload_${Date.now()}.${ext}`;
+        await FileSystem.copyAsync({ from: fileUri, to: dest });
+        uploadUri = dest;
+      } catch (copyErr) {
+        console.warn('Could not copy file to cache, using original uri:', copyErr);
+      }
+    }
 
-        if (uploadResult.status >= 200 && uploadResult.status < 300) {
-          return JSON.parse(uploadResult.body);
+    const targets = [
+      `${this.baseUrl}/videos/upload`,
+      'https://laughhausnew-backend-production.up.railway.app/videos/upload',
+    ];
+
+    let lastError: any = null;
+
+    for (const uploadUrl of targets) {
+      try {
+        // 1. Try FileSystem.uploadAsync for native file upload
+        if (
+          uploadUri.startsWith('file://') ||
+          uploadUri.startsWith('content://')
+        ) {
+          const uploadResult = await FileSystem.uploadAsync(
+            uploadUrl,
+            uploadUri,
+            {
+              httpMethod: 'POST',
+              uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+              fieldName: 'file',
+              headers,
+              parameters,
+            },
+          );
+
+          if (uploadResult.status >= 200 && uploadResult.status < 300) {
+            return JSON.parse(uploadResult.body);
+          } else {
+            let msg = `Upload failed (${uploadResult.status})`;
+            try {
+              const parsed = JSON.parse(uploadResult.body);
+              if (parsed.message) msg = parsed.message;
+            } catch {}
+            throw new Error(msg);
+          }
         } else {
-          throw new Error(`Upload failed (${uploadResult.status}): ${uploadResult.body}`);
+          // 2. FormData fallback for standard web / non-file URIs
+          const type = kind === 'photo' ? 'image/jpeg' : 'video/mp4';
+          const formData = new FormData();
+          formData.append('file', {
+            uri: uploadUri,
+            name: `laughhaus_${Date.now()}.${ext}`,
+            type,
+          } as any);
+
+          for (const [key, value] of Object.entries(parameters)) {
+            formData.append(key, value);
+          }
+
+          const response = await fetch(uploadUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            body: formData,
+          });
+
+          if (response.ok) {
+            return await response.json();
+          } else {
+            let errText = await response.text();
+            try {
+              const parsed = JSON.parse(errText);
+              if (parsed.message) errText = parsed.message;
+            } catch {}
+            throw new Error(`Upload failed (${response.status}): ${errText}`);
+          }
         }
-      } catch (uploadErr: any) {
-        console.warn('FileSystem.uploadAsync error, trying fallback:', uploadErr?.message || uploadErr);
-        // If it was an HTTP status error from the backend, don't fall back, rethrow
-        if (uploadErr?.message?.includes('Upload failed (')) {
-          throw uploadErr;
+      } catch (err: any) {
+        lastError = err;
+        console.warn(`Upload attempt failed to ${uploadUrl}:`, err?.message || err);
+        // If it was an authentication or validation error from server, throw immediately
+        if (
+          err?.message?.includes('401') ||
+          err?.message?.includes('Unauthorized') ||
+          err?.message?.includes('You must be signed in')
+        ) {
+          throw new Error('Your session has expired. Please sign in again.');
         }
       }
     }
 
-    // 2. Blob fallback for standard fetch/web
-    const ext = kind === 'photo' ? 'jpg' : 'mp4';
-    const type = kind === 'photo' ? 'image/jpeg' : 'video/mp4';
-    const blobRes = await fetch(fileUri);
-    const blob = await blobRes.blob();
-    const file = new File([blob], `laughhaus_${Date.now()}.${ext}`, { type });
-
-    const formData = new FormData();
-    formData.append('file', file);
-    for (const [key, value] of Object.entries(parameters)) {
-      formData.append(key, value);
-    }
-
-    const response = await fetch(`${this.baseUrl}/videos/upload`, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Upload failed (${response.status}): ${errText}`);
-    }
-
-    return response.json();
+    throw lastError || new Error('Upload failed. Please check your network connection.');
   }
 
   public async getCloudflareUploadUrl(maxDurationSeconds = 600): Promise<DirectUploadResult> {

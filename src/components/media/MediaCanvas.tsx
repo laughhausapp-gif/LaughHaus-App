@@ -20,17 +20,37 @@ interface MediaCanvasProps {
   fit?: 'cover' | 'contain';
   editable?: boolean;
   isThumbnail?: boolean;
+  muted?: boolean;
   selectedText?: string | null;
   onSelectText?: (id: string | null) => void;
   onMoveText?: (id: string, x: number, y: number) => void;
   textScale?: number;
 }
 
-function VideoLayer({ src, fit }: { src: string; fit: 'cover' | 'contain' }) {
+function VideoLayer({ src, fit, muted = false }: { src: string; fit: 'cover' | 'contain'; muted?: boolean }) {
   const player = useVideoPlayer(src, (p) => {
     p.loop = true;
+    p.muted = Boolean(muted);
+    p.volume = muted ? 0 : 1;
     p.play();
   });
+
+  React.useEffect(() => {
+    if (player) {
+      player.muted = Boolean(muted);
+      player.volume = muted ? 0 : 1;
+    }
+  }, [player, muted]);
+
+  React.useEffect(() => {
+    return () => {
+      try {
+        player.pause();
+        player.muted = true;
+        player.volume = 0;
+      } catch {}
+    };
+  }, [player]);
 
   return (
     <VideoView
@@ -57,6 +77,7 @@ export function MediaCanvas({
   fit = 'cover',
   editable,
   isThumbnail,
+  muted,
   selectedText,
   onSelectText,
   textScale = 1,
@@ -120,7 +141,9 @@ export function MediaCanvas({
         ]}
       >
         {isVideo && !isThumbnail ? (
-          <VideoLayer src={src} fit={fit} />
+          <VideoLayer src={src} fit={fit} muted={Boolean(muted)} />
+        ) : isVideo && isThumbnail ? (
+          <VideoLayer src={src} fit={fit} muted={true} />
         ) : isSplit ? (
           <View style={styles.splitRow}>
             <Image

@@ -27,13 +27,14 @@ import {
   Type,
   Volume2,
   X,
+  Upload,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
 import { MediaCanvas } from '../components/media/MediaCanvas';
 import { MediaPanel, MediaToolPanel } from '../components/media/MediaToolPanel';
 import { useMediaEdit } from '../hooks/useMediaEdit';
 import { useApp } from '../contexts/AppContext';
-import { posters } from '../data/videos';
 import { sounds } from '../data/discover';
 import { EffectId } from '../types/media';
 
@@ -80,7 +81,6 @@ const ratios = [
 ];
 
 const speeds = ['0.5x', '1x', '1.5x', '2x'];
-const extraClips = [posters.puppy, posters.food, posters.friends, posters.travel];
 
 interface Clip {
   id: string;
@@ -101,7 +101,12 @@ export default function EditorScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
   const { toast } = useApp();
-  const params = useLocalSearchParams<{ src?: string; filter?: string; effect?: string }>();
+  const params = useLocalSearchParams<{
+    src?: string;
+    filter?: string;
+    effect?: string;
+    kind?: 'video' | 'photo';
+  }>();
 
   const api = useMediaEdit({
     filter: params.filter || 'Original',
@@ -109,11 +114,12 @@ export default function EditorScreen() {
   });
 
   const [tool, setTool] = useState<Tool>('Filters');
-  const [clips, setClips] = useState<Clip[]>([
-    { id: 'c1', src: params.src || posters.dance, seconds: 28 },
-    { id: 'c2', src: posters.friends, seconds: 22 },
-    { id: 'c3', src: posters.travel, seconds: 22 },
-  ]);
+  const [clips, setClips] = useState<Clip[]>(() => {
+    if (params.src) {
+      return [{ id: 'c1', src: params.src, seconds: 15 }];
+    }
+    return [];
+  });
   const [selected, setSelected] = useState(0);
   const [trim, setTrim] = useState<Record<string, [number, number]>>({});
   const [ratio, setRatio] = useState('9:16');
@@ -123,8 +129,8 @@ export default function EditorScreen() {
   const [sound, setSound] = useState<string | null>(null);
   const [volume, setVolume] = useState({ original: 80, sound: 60 });
 
-  const clip = clips[Math.min(selected, clips.length - 1)];
-  const range = trim[clip.id] ?? [0, clip.seconds];
+  const clip = clips.length > 0 ? clips[Math.min(selected, clips.length - 1)] : null;
+  const range = clip ? (trim[clip.id] ?? [0, clip.seconds]) : [0, 0];
   const total = clips.reduce((sum, c) => {
     const [s, e] = trim[c.id] ?? [0, c.seconds];
     return sum + (e - s);
@@ -132,13 +138,38 @@ export default function EditorScreen() {
   const speedFactor = Number(speed.replace('x', ''));
   const aspect = ratios.find((r) => r.label === ratio)?.value ?? 9 / 16;
 
+  const handlePickClip = async () => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos', 'images'],
+        quality: 0.9,
+      });
+      if (!res.canceled && res.assets && res.assets.length > 0) {
+        setClips([{ id: `c_${Date.now()}`, src: res.assets[0].uri, seconds: 15 }]);
+      }
+    } catch {}
+  };
+
   const next = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (clips.length === 0 || !clips[0]?.src) {
+      toast('Please select a video or photo first');
+      return;
+    }
+    const firstSrc = clips[0].src;
+    const isPhoto =
+      params.kind === 'photo' ||
+      firstSrc.toLowerCase().endsWith('.jpg') ||
+      firstSrc.toLowerCase().endsWith('.jpeg') ||
+      firstSrc.toLowerCase().endsWith('.png') ||
+      firstSrc.toLowerCase().endsWith('.heic') ||
+      firstSrc.toLowerCase().endsWith('.webp');
+
     router.push({
       pathname: '/post',
       params: {
-        src: clips[0].src,
-        kind: 'video',
+        src: firstSrc,
+        kind: isPhoto ? 'photo' : 'video',
         filter: api.edit.filter,
         effect: api.edit.effect,
       },
@@ -147,6 +178,10 @@ export default function EditorScreen() {
 
   const selectTool = (label: Tool) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (!clip) {
+      toast('Please select a video or photo first');
+      return;
+    }
     if (label === 'Split') {
       if (clip.seconds < 4) {
         toast('This clip is too short to split');
@@ -157,8 +192,8 @@ export default function EditorScreen() {
       updated.splice(
         selected,
         1,
-        { ...clip, seconds: half },
-        { ...clip, id: `${clip.id}-b${Date.now()}`, seconds: clip.seconds - half }
+        { id: clip.id, src: clip.src, seconds: half },
+        { id: `${clip.id}-b${Date.now()}`, src: clip.src, seconds: clip.seconds - half }
       );
       setClips(updated);
       toast(`Split clip ${selected + 1} at ${fmt(half)}`);
@@ -205,25 +240,49 @@ export default function EditorScreen() {
 
       {/* Preview Area */}
       <View style={styles.previewContainer}>
-        <View
-          style={[
-            styles.canvasBox,
-            {
-              aspectRatio: aspect,
-              transform: [{ rotate: `${rotation}deg` }],
-            },
-          ]}
-        >
-          <MediaCanvas
-            src={clip.src}
-            edit={api.edit}
-            style={styles.canvas}
-            editable={tool === 'Text'}
-            selectedText={api.selectedText}
-            onSelectText={api.setSelectedText}
-            onMoveText={(id, x, y) => api.updateText(id, { x, y })}
-          />
-        </View>
+        {clip ? (
+          <View
+            style={[
+              styles.canvasBox,
+              {
+                aspectRatio: aspect,
+                transform: [{ rotate: `${rotation}deg` }],
+              },
+            ]}
+          >
+            <MediaCanvas
+              src={clip.src}
+              edit={api.edit}
+              style={styles.canvas}
+              editable={tool === 'Text'}
+              selectedText={api.selectedText}
+              onSelectText={api.setSelectedText}
+              onMoveText={(id, x, y) => api.updateText(id, { x, y })}
+            />
+          </View>
+        ) : (
+          <Pressable
+            onPress={handlePickClip}
+            style={[
+              styles.canvasBox,
+              {
+                aspectRatio: 9 / 16,
+                justifyContent: 'center',
+                alignItems: 'center',
+                backgroundColor: '#161616',
+                borderRadius: 16,
+              },
+            ]}
+          >
+            <Upload size={32} color="#ffffff" />
+            <Text style={{ color: '#ffffff', fontWeight: 'bold', marginTop: 12, fontSize: 16 }}>
+              Tap to select video
+            </Text>
+            <Text style={{ color: '#888888', marginTop: 4, fontSize: 13 }}>
+              Choose a video from your gallery
+            </Text>
+          </Pressable>
+        )}
 
         {/* Video Total Duration Pill */}
         <View style={styles.durationPill}>
@@ -277,21 +336,29 @@ export default function EditorScreen() {
             );
           })}
           <Pressable
-            onPress={() => {
+            onPress={async () => {
               if (total >= 600) {
                 toast('Videos can be up to 10 minutes');
                 return;
               }
-              setClips([
-                ...clips,
-                {
-                  id: `c${Date.now()}`,
-                  src: extraClips[clips.length % extraClips.length],
-                  seconds: 15,
-                },
-              ]);
-              setSelected(clips.length);
-              toast('Clip added');
+              try {
+                const res = await ImagePicker.launchImageLibraryAsync({
+                  mediaTypes: ['videos', 'images'],
+                  quality: 0.9,
+                });
+                if (!res.canceled && res.assets && res.assets.length > 0) {
+                  setClips((prev) => [
+                    ...prev,
+                    {
+                      id: `c${Date.now()}`,
+                      src: res.assets[0].uri,
+                      seconds: 15,
+                    },
+                  ]);
+                  setSelected(clips.length);
+                  toast('Clip added');
+                }
+              } catch {}
             }}
             style={styles.addClipBtn}
           >
@@ -301,7 +368,7 @@ export default function EditorScreen() {
 
         {/* Tool Context Controls Area */}
         <View style={styles.toolConfigBox}>
-          {mediaPanels.includes(tool) && (
+          {clip && mediaPanels.includes(tool) && (
             <MediaToolPanel
               src={clip.src}
               api={api}
@@ -310,7 +377,7 @@ export default function EditorScreen() {
             />
           )}
 
-          {tool === 'Trim' && (
+          {tool === 'Trim' && clip && (
             <View style={styles.subToolBox}>
               <View style={styles.subToolHeaderRow}>
                 <Text style={styles.subToolTitle}>Clip {selected + 1}</Text>
