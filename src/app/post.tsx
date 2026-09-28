@@ -162,15 +162,11 @@ export default function PostCreateScreen() {
     }, 280);
 
     try {
-      const isLocalFile =
-        media.src.startsWith('file://') ||
-        media.src.startsWith('content://') ||
-        media.src.startsWith('ph://') ||
-        media.src.startsWith('/');
-
-      if (isLocalFile) {
-        // Upload real video or photo directly to backend with filter & metadata
-        await api.uploadMediaFile(media.src, media.kind, {
+      if (media.kind === 'video') {
+        // 1. Upload video directly to Cloudflare Stream CDN (safe against container restarts)
+        const cfResult = await api.uploadVideoToCloudflare(media.src);
+        // 2. Publish video metadata (caption, edit filters, permissions)
+        await api.publishVideo(cfResult.videoId, {
           caption,
           destination: target,
           mediaEdit: media.edit,
@@ -179,18 +175,15 @@ export default function PostCreateScreen() {
           allowStitch: permissions['Allow Stitch'],
         });
       } else {
-        // Pre-hosted media / Cloudflare Stream fallback
-        const uploadRes = await api.getCloudflareUploadUrl(600).catch(() => null);
-        if (uploadRes?.videoId) {
-          await api.publishVideo(uploadRes.videoId, {
-            caption,
-            destination: target,
-            mediaEdit: media.edit,
-            allowComments: permissions['Allow comments'],
-            allowDuet: permissions['Allow Duet'],
-            allowStitch: permissions['Allow Stitch'],
-          });
-        }
+        // Photos: upload directly to server
+        await api.uploadMediaFile(media.src, 'photo', {
+          caption,
+          destination: target,
+          mediaEdit: media.edit,
+          allowComments: permissions['Allow comments'],
+          allowDuet: permissions['Allow Duet'],
+          allowStitch: permissions['Allow Stitch'],
+        });
       }
 
       clearInterval(progressTimer);

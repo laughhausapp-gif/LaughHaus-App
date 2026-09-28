@@ -398,6 +398,63 @@ export class ApiClient {
     });
   }
 
+  public async uploadVideoToCloudflare(
+    fileUri: string,
+  ): Promise<{ videoId: string; streamId: string }> {
+    const token = await this.getAuthToken();
+    if (!token) {
+      throw new Error('You must be signed in to upload posts. Please log in.');
+    }
+
+    // 1. Get Direct Upload URL from backend (Cloudflare Stream)
+    const directUpload = await this.getCloudflareUploadUrl(600);
+    if (!directUpload?.uploadUrl) {
+      throw new Error('Could not obtain Cloudflare Stream upload ticket.');
+    }
+
+    // 2. Prepare normalized local URI (cache if iOS Photos or content provider)
+    let uploadUri = fileUri;
+    if (
+      fileUri.startsWith('ph://') ||
+      fileUri.startsWith('content://') ||
+      fileUri.startsWith('assets-library://')
+    ) {
+      try {
+        const dest = `${FileSystem.cacheDirectory}laughhaus_stream_${Date.now()}.mp4`;
+        await FileSystem.copyAsync({ from: fileUri, to: dest });
+        uploadUri = dest;
+      } catch (copyErr) {
+        console.warn('Could not cache video file, using original:', copyErr);
+      }
+    }
+
+    // 3. Upload directly to Cloudflare Stream uploadURL
+    const uploadResult = await FileSystem.uploadAsync(
+      directUpload.uploadUrl,
+      uploadUri,
+      {
+        httpMethod: 'POST',
+        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+        fieldName: 'file',
+      },
+    );
+
+    if (uploadResult.status >= 200 && uploadResult.status < 300) {
+      return {
+        videoId: directUpload.videoId,
+        streamId: directUpload.streamId,
+      };
+    } else {
+      let errorMsg = `Cloudflare upload failed (${uploadResult.status})`;
+      try {
+        const parsed = JSON.parse(uploadResult.body);
+        if (parsed.errors?.[0]?.message) errorMsg = parsed.errors[0].message;
+        else if (parsed.message) errorMsg = parsed.message;
+      } catch {}
+      throw new Error(errorMsg);
+    }
+  }
+
   public async updateProfile(data: {
     name?: string;
     username?: string;
