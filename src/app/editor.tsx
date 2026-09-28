@@ -270,6 +270,7 @@ export default function EditorScreen() {
                   edit={{ ...api.edit, texts: [] }}
                   style={{ width: '100%', height: '100%' }}
                   textScale={0.3}
+                  isThumbnail
                 />
                 <Text style={styles.timelineDurationText}>{fmt(clipDur)}</Text>
               </Pressable>

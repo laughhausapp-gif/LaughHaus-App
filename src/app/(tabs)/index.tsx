@@ -31,7 +31,11 @@ function formatBackendVideo(v: any): Video {
   const posterUrl = api.resolveMediaUrl(
     v.poster || v.thumbnailUrl || 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
   );
-  const videoUri = v.playbackUrl ? api.resolveMediaUrl(v.playbackUrl) : undefined;
+  let rawPlayback = v.playbackUrl;
+  if (rawPlayback && rawPlayback.includes('gtv-videos-bucket')) {
+    rawPlayback = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+  }
+  const videoUri = rawPlayback ? api.resolveMediaUrl(rawPlayback) : undefined;
 
   return {
     id: v.id,

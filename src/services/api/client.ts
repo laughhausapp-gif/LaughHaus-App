@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 
 // Base API configuration (connected to live Railway production domain)
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://lh.laughhaus.me';
@@ -268,30 +269,71 @@ export class ApiClient {
     },
   ) {
     const token = await this.getAuthToken();
-    const formData = new FormData();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const parameters: Record<string, string> = {
+      kind,
+    };
+    if (extraData?.caption) parameters.caption = extraData.caption;
+    if (extraData?.tags) parameters.tags = JSON.stringify(extraData.tags);
+    if (extraData?.destination) parameters.destination = extraData.destination;
+    if (extraData?.mediaEdit) parameters.mediaEdit = JSON.stringify(extraData.mediaEdit);
+    if (extraData?.allowComments !== undefined) parameters.allowComments = String(extraData.allowComments);
+    if (extraData?.allowDuet !== undefined) parameters.allowDuet = String(extraData.allowDuet);
+    if (extraData?.allowStitch !== undefined) parameters.allowStitch = String(extraData.allowStitch);
+
+    // 1. Try FileSystem.uploadAsync for native file URIs
+    if (
+      fileUri.startsWith('file://') ||
+      fileUri.startsWith('ph://') ||
+      fileUri.startsWith('content://')
+    ) {
+      try {
+        const uploadResult = await FileSystem.uploadAsync(
+          `${this.baseUrl}/videos/upload`,
+          fileUri,
+          {
+            httpMethod: 'POST',
+            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+            fieldName: 'file',
+            headers,
+            parameters,
+          },
+        );
+
+        if (uploadResult.status >= 200 && uploadResult.status < 300) {
+          return JSON.parse(uploadResult.body);
+        } else {
+          throw new Error(`Upload failed (${uploadResult.status}): ${uploadResult.body}`);
+        }
+      } catch (uploadErr: any) {
+        console.warn('FileSystem.uploadAsync error, trying fallback:', uploadErr?.message || uploadErr);
+        // If it was an HTTP status error from the backend, don't fall back, rethrow
+        if (uploadErr?.message?.includes('Upload failed (')) {
+          throw uploadErr;
+        }
+      }
+    }
+
+    // 2. Blob fallback for standard fetch/web
     const ext = kind === 'photo' ? 'jpg' : 'mp4';
     const type = kind === 'photo' ? 'image/jpeg' : 'video/mp4';
+    const blobRes = await fetch(fileUri);
+    const blob = await blobRes.blob();
+    const file = new File([blob], `laughhaus_${Date.now()}.${ext}`, { type });
 
-    formData.append('file', {
-      uri: fileUri,
-      name: `laughhaus_${Date.now()}.${ext}`,
-      type,
-    } as any);
-
-    formData.append('kind', kind);
-    if (extraData?.caption) formData.append('caption', extraData.caption);
-    if (extraData?.tags) formData.append('tags', JSON.stringify(extraData.tags));
-    if (extraData?.destination) formData.append('destination', extraData.destination);
-    if (extraData?.mediaEdit) formData.append('mediaEdit', JSON.stringify(extraData.mediaEdit));
-    if (extraData?.allowComments !== undefined) formData.append('allowComments', String(extraData.allowComments));
-    if (extraData?.allowDuet !== undefined) formData.append('allowDuet', String(extraData.allowDuet));
-    if (extraData?.allowStitch !== undefined) formData.append('allowStitch', String(extraData.allowStitch));
+    const formData = new FormData();
+    formData.append('file', file);
+    for (const [key, value] of Object.entries(parameters)) {
+      formData.append(key, value);
+    }
 
     const response = await fetch(`${this.baseUrl}/videos/upload`, {
       method: 'POST',
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers,
       body: formData,
     });
 

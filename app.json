@@ -38,7 +38,14 @@
           "resizeMode": "contain"
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "LaughHaus needs access to your camera to record videos.",
+          "microphonePermission": "LaughHaus needs access to your microphone to record audio."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

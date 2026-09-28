@@ -8,8 +8,10 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { Sparkles } from 'lucide-react-native';
 import { MediaEdit, TextLayer } from '../../types/media';
+import { resolveAsset } from '../../data/assets';
 
 interface MediaCanvasProps {
   src: string;
@@ -17,10 +19,27 @@ interface MediaCanvasProps {
   style?: StyleProp<ViewStyle>;
   fit?: 'cover' | 'contain';
   editable?: boolean;
+  isThumbnail?: boolean;
   selectedText?: string | null;
   onSelectText?: (id: string | null) => void;
   onMoveText?: (id: string, x: number, y: number) => void;
   textScale?: number;
+}
+
+function VideoLayer({ src, fit }: { src: string; fit: 'cover' | 'contain' }) {
+  const player = useVideoPlayer(src, (p) => {
+    p.loop = true;
+    p.play();
+  });
+
+  return (
+    <VideoView
+      player={player}
+      style={StyleSheet.absoluteFill}
+      contentFit={fit}
+      nativeControls={false}
+    />
+  );
 }
 
 const sparkles = [
@@ -37,6 +56,7 @@ export function MediaCanvas({
   style,
   fit = 'cover',
   editable,
+  isThumbnail,
   selectedText,
   onSelectText,
   textScale = 1,
@@ -48,6 +68,18 @@ export function MediaCanvas({
   const isSparkle = edit.effect === 'sparkle';
   const isGlow = edit.effect === 'glow';
   const isRetro = edit.effect === 'retro';
+
+  const isVideo =
+    Boolean(src) &&
+    typeof src === 'string' &&
+    (src.toLowerCase().endsWith('.mp4') ||
+      src.toLowerCase().endsWith('.mov') ||
+      src.toLowerCase().endsWith('.m4v') ||
+      src.includes('.mp4?') ||
+      src.includes('.m3u8') ||
+      src.startsWith('ph://'));
+
+  const imageSource = resolveAsset(src);
 
   // Compute filter overlay color if any
   let filterOverlayColor: string | null = null;
@@ -80,30 +112,32 @@ export function MediaCanvas({
 
   return (
     <View style={[styles.container, style]}>
-      {/* Base Image(s) */}
+      {/* Base Media (Video or Image) */}
       <View
         style={[
           styles.imageWrapper,
           isMirror && { transform: [{ scaleX: -1 }] },
         ]}
       >
-        {isSplit ? (
+        {isVideo && !isThumbnail ? (
+          <VideoLayer src={src} fit={fit} />
+        ) : isSplit ? (
           <View style={styles.splitRow}>
             <Image
-              source={{ uri: src }}
+              source={imageSource}
               style={styles.splitImage}
               contentFit={fit}
             />
             <View style={styles.splitDivider} />
             <Image
-              source={{ uri: src }}
+              source={imageSource}
               style={styles.splitImage}
               contentFit={fit}
             />
           </View>
         ) : (
           <Image
-            source={{ uri: src }}
+            source={imageSource}
             style={styles.image}
             contentFit={fit}
           />

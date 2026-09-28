@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -26,10 +26,13 @@ import {
 } from 'lucide-react-native';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { MediaCanvas } from '../components/media/MediaCanvas';
 import { defaultEdit, mediaEffects, mediaFilters } from '../data/mediaFilters';
-import { EffectId, MediaEdit } from '../types/media';
+import { EffectId } from '../types/media';
 import { posters } from '../data/videos';
+import { resolveAsset } from '../data/assets';
 
 const durations = ['15s', '30s', '60s', '3m', '5m', '10m'];
 
@@ -49,40 +52,122 @@ export default function CameraScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
 
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [, requestMicPermission] = useMicrophonePermissions();
+
+  const [facing, setFacing] = useState<'back' | 'front'>('back');
+  const [torch, setTorch] = useState(false);
+  const cameraRef = useRef<CameraView>(null);
+  const [recordedUri, setRecordedUri] = useState<string | null>(null);
+
   const [liveFilter, setLiveFilter] = useState('Original');
   const [liveEffect, setLiveEffect] = useState<EffectId>('none');
   const [duration, setDuration] = useState('60s');
   const [recording, setRecording] = useState(false);
   const [clips, setClips] = useState<number[]>([]);
   const [elapsed, setElapsed] = useState(0);
-  const [permissionGranted, setPermissionGranted] = useState(true);
   const [toolsOn, setToolsOn] = useState<Record<string, boolean>>({});
 
-  const liveEdit: MediaEdit = {
-    ...defaultEdit,
-    filter: liveFilter,
-    effect: liveEffect,
-  };
+  const isMirror = liveEffect === 'mirror';
+
+  let filterOverlayColor: string | null = null;
+  switch (liveFilter) {
+    case 'Warm':
+      filterOverlayColor = 'rgba(255, 160, 40, 0.16)';
+      break;
+    case 'Golden':
+      filterOverlayColor = 'rgba(245, 197, 66, 0.22)';
+      break;
+    case 'Cool':
+      filterOverlayColor = 'rgba(47, 128, 237, 0.16)';
+      break;
+    case 'Vivid':
+      filterOverlayColor = 'rgba(255, 40, 40, 0.10)';
+      break;
+    case 'Mono':
+    case 'Noir':
+      filterOverlayColor = 'rgba(30, 30, 30, 0.40)';
+      break;
+    case 'Fade':
+      filterOverlayColor = 'rgba(255, 255, 255, 0.14)';
+      break;
+    case 'Film':
+      filterOverlayColor = 'rgba(200, 160, 110, 0.20)';
+      break;
+    default:
+      filterOverlayColor = null;
+  }
 
   const toEditor = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     router.push({
       pathname: '/editor',
       params: {
+        src: recordedUri || undefined,
+        kind: 'video',
         filter: liveFilter,
         effect: liveEffect,
       },
     });
   };
 
-  const toggleRecord = () => {
+  const handleGallery = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permission needed', 'Please allow gallery access to select media.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos', 'images'],
+        allowsEditing: false,
+        quality: 0.9,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        router.push({
+          pathname: '/editor',
+          params: {
+            src: asset.uri,
+            kind: asset.type === 'image' ? 'photo' : 'video',
+            filter: liveFilter,
+            effect: liveEffect,
+          },
+        });
+      }
+    } catch (e) {
+      console.warn('Gallery pick error:', e);
+    }
+  };
+
+  const toggleRecord = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     if (recording) {
-      setClips((prev) => [...prev, elapsed || 15]);
+      try {
+        cameraRef.current?.stopRecording();
+      } catch {}
       setRecording(false);
     } else {
       setRecording(true);
       setElapsed((prev) => prev + 15);
+      setClips((prev) => [...prev, 15]);
+      try {
+        if (cameraRef.current) {
+          const promise = cameraRef.current.recordAsync({
+            maxDuration: duration === '15s' ? 15 : duration === '30s' ? 30 : 60,
+          });
+          promise
+            .then((vid) => {
+              if (vid?.uri) {
+                setRecordedUri(vid.uri);
+              }
+            })
+            .catch(() => {});
+        }
+      } catch (err) {
+        console.warn('Record start error:', err);
+      }
     }
   };
 
@@ -101,11 +186,35 @@ export default function CameraScreen() {
     }
   };
 
+  const handleToolPress = (label: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (label === 'Flip') {
+      setFacing((f) => (f === 'back' ? 'front' : 'back'));
+      return;
+    }
+    if (label === 'Flash') {
+      setTorch((t) => !t);
+      return;
+    }
+    setToolsOn((prev) => {
+      const next = { ...prev, [label]: !prev[label] };
+      if (label === 'Filters' && next.Filters) next.Effects = false;
+      if (label === 'Effects' && next.Effects) next.Filters = false;
+      return next;
+    });
+  };
+
   const total = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(
     elapsed % 60
   ).padStart(2, '0')}`;
 
-  if (!permissionGranted) {
+  const requestAllPermissions = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    await requestCameraPermission();
+    await requestMicPermission();
+  };
+
+  if (cameraPermission && !cameraPermission.granted) {
     return (
       <View style={[styles.permissionContainer, { paddingTop: topPadding }]}>
         <View style={styles.permissionCard}>
@@ -118,7 +227,7 @@ export default function CameraScreen() {
             Nothing is uploaded until you publish.
           </Text>
           <Pressable
-            onPress={() => setPermissionGranted(true)}
+            onPress={requestAllPermissions}
             style={styles.permissionPrimaryBtn}
           >
             <Text style={styles.permissionPrimaryBtnText}>Allow camera and mic</Text>
@@ -136,12 +245,47 @@ export default function CameraScreen() {
       <StatusBar barStyle="light-content" translucent />
 
       {/* Viewfinder Preview */}
-      <MediaCanvas
-        src={posters.dance}
-        edit={liveEdit}
-        style={StyleSheet.absoluteFill}
-        fit="cover"
-      />
+      <View style={[StyleSheet.absoluteFill, isMirror && { transform: [{ scaleX: -1 }] }]}>
+        {cameraPermission?.granted ? (
+          <CameraView
+            ref={cameraRef}
+            style={StyleSheet.absoluteFill}
+            facing={facing}
+            enableTorch={torch}
+            mode="video"
+          />
+        ) : (
+          <Image
+            source={resolveAsset(posters.dance)}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+          />
+        )}
+      </View>
+
+      {/* Filter Overlay */}
+      {filterOverlayColor && (
+        <View
+          style={[StyleSheet.absoluteFill, { backgroundColor: filterOverlayColor }]}
+          pointerEvents="none"
+        />
+      )}
+
+      {/* Retro Effect Overlay */}
+      {liveEffect === 'retro' && (
+        <View
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(245, 180, 50, 0.16)' }]}
+          pointerEvents="none"
+        />
+      )}
+
+      {/* Glow Effect */}
+      {liveEffect === 'glow' && (
+        <View
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(255, 255, 255, 0.2)' }]}
+          pointerEvents="none"
+        />
+      )}
 
       {/* Active Filter/Effect Badge */}
       {(liveFilter !== 'Original' || liveEffect !== 'none') && (
@@ -190,19 +334,16 @@ export default function CameraScreen() {
       {/* Right Side Tools */}
       <View style={[styles.sideTools, { top: topPadding + 70 }]}>
         {sideTools.map((tool) => {
-          const isActive = toolsOn[tool.label];
+          const isActive =
+            tool.label === 'Flash'
+              ? torch
+              : tool.label === 'Flip'
+              ? facing === 'front'
+              : toolsOn[tool.label];
           return (
             <Pressable
               key={tool.label}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                setToolsOn((prev) => {
-                  const next = { ...prev, [tool.label]: !prev[tool.label] };
-                  if (tool.label === 'Filters' && next.Filters) next.Effects = false;
-                  if (tool.label === 'Effects' && next.Effects) next.Filters = false;
-                  return next;
-                });
-              }}
+              onPress={() => handleToolPress(tool.label)}
               style={styles.sideToolItem}
             >
               <View
@@ -288,6 +429,7 @@ export default function CameraScreen() {
                       edit={item.edit}
                       style={{ width: '100%', height: '100%' }}
                       textScale={0.3}
+                      isThumbnail
                     />
                   </View>
                   <Text
@@ -331,10 +473,10 @@ export default function CameraScreen() {
         {/* Shutter / Bottom Controls Row */}
         <View style={styles.controlsRow}>
           {/* Gallery Button */}
-          <Pressable onPress={toEditor} style={styles.auxControl}>
+          <Pressable onPress={handleGallery} style={styles.auxControl}>
             <View style={styles.galleryThumb}>
               <Image
-                source={{ uri: posters.travel }}
+                source={resolveAsset(posters.travel)}
                 style={{ width: '100%', height: '100%' }}
                 contentFit="cover"
               />
