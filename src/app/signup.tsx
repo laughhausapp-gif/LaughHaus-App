@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -30,7 +30,6 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { findCountry, Country } from '../data/countries';
-import { languageName } from '../data/i18n';
 import { CountryPicker } from '../components/auth/CountryPicker';
 import { api } from '../services/api/client';
 
@@ -58,6 +57,7 @@ export default function SignUpScreen() {
     }
   }, [detected, countryTouched]);
 
+  const [step, setStep] = useState<'form' | 'verify'>('form');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [username, setUsername] = useState('');
@@ -66,8 +66,23 @@ export default function SignUpScreen() {
   const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [verificationCode, setVerificationCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const timerRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (resendCooldown > 0) {
+      timerRef.current = setTimeout(() => {
+        setResendCooldown((prev) => prev - 1);
+      }, 1000);
+    }
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [resendCooldown]);
 
   const handleFirstNameChange = (val: string) => {
     setFirstName(val);
@@ -89,7 +104,7 @@ export default function SignUpScreen() {
     }
   };
 
-  const handleSubmit = async () => {
+  const handleInitiateSignup = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
     if (!firstName.trim()) {
@@ -109,7 +124,8 @@ export default function SignUpScreen() {
       setError('Username can only contain letters, numbers, underscores, and dots.');
       return;
     }
-    if (!/^\S+@\S+\.\S+$/.test(email)) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) {
       setError('Enter a valid email address.');
       return;
     }
@@ -130,13 +146,57 @@ export default function SignUpScreen() {
     setLoading(true);
 
     try {
+      await api.sendVerificationCode(cleanEmail, 'signup');
+      setLoading(false);
+      setStep('verify');
+      setResendCooldown(60);
+      toast(`Verification code sent to ${cleanEmail}`);
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || 'Failed to send verification code. Please try again.');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    }
+  };
+
+  const handleResendSignupCode = async () => {
+    if (resendCooldown > 0 || loading) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setLoading(true);
+    setError(null);
+
+    try {
+      await api.sendVerificationCode(email.trim().toLowerCase(), 'signup');
+      setLoading(false);
+      setResendCooldown(60);
+      toast('A new 6-digit code has been sent.');
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || 'Could not resend code. Please try again.');
+    }
+  };
+
+  const handleCompleteSignup = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const cleanCode = verificationCode.trim();
+
+    if (cleanCode.length !== 6) {
+      setError('Please enter the 6-digit verification code.');
+      return;
+    }
+
+    setError(null);
+    setLoading(true);
+
+    try {
       const fullName = `${firstName.trim()} ${lastName.trim()}`;
+      const cleanUsername = username.trim().toLowerCase().replace(/^@+/, '');
 
       const res = await api.signup({
         name: fullName,
         username: cleanUsername,
         email: email.trim().toLowerCase(),
         password,
+        verificationCode: cleanCode,
       });
 
       setLoading(false);
@@ -145,7 +205,7 @@ export default function SignUpScreen() {
       router.replace('/(tabs)');
     } catch (err: any) {
       setLoading(false);
-      setError(err?.message || 'Failed to create account. Please try again.');
+      setError(err?.message || 'Verification failed. Please check the code.');
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
     }
   };
@@ -166,7 +226,14 @@ export default function SignUpScreen() {
         {/* Top Header with Back Arrow */}
         <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => {
+              if (step === 'verify') {
+                setStep('form');
+                setError(null);
+              } else {
+                router.back();
+              }
+            }}
             style={styles.backBtn}
             hitSlop={12}
           >
@@ -178,277 +245,366 @@ export default function SignUpScreen() {
           showsVerticalScrollIndicator={false}
           bounces={false}
           contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* Centered Colorful App Logo */}
-          <View style={styles.logoContainer}>
-            <Image
-              source={resolveAsset('logo')}
-              style={styles.logo}
-              contentFit="contain"
-            />
-          </View>
-
-          {/* Heading */}
-          <Text style={[styles.title, { color: colors.ink }]}>Create your account</Text>
-          <Text style={[styles.subtitle, { color: colors.muted }]}>
-            A place for fun, happiness and good vibes.
-          </Text>
-
-          {/* Form */}
-          <View style={styles.form}>
-            {/* First & Last Name */}
-            <View style={styles.nameRow}>
-              <View
-                style={[
-                  styles.inputField,
-                  styles.halfField,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: error && !firstName.trim() ? colors.brand : colors.line,
-                  },
-                ]}
-              >
-                <UserIcon size={18} color={error && !firstName.trim() ? colors.brand : colors.muted} />
-                <TextInput
-                  placeholder="First name"
-                  placeholderTextColor={colors.muted}
-                  value={firstName}
-                  onChangeText={handleFirstNameChange}
-                  autoCapitalize="words"
-                  style={[styles.input, { color: colors.ink }]}
+          {step === 'form' ? (
+            <>
+              {/* Centered Colorful App Logo */}
+              <View style={styles.logoContainer}>
+                <Image
+                  source={resolveAsset('logo')}
+                  style={styles.logo}
+                  contentFit="contain"
                 />
               </View>
 
-              <View
-                style={[
-                  styles.inputField,
-                  styles.halfField,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: error && !lastName.trim() ? colors.brand : colors.line,
-                  },
-                ]}
-              >
-                <TextInput
-                  placeholder="Last name"
-                  placeholderTextColor={colors.muted}
-                  value={lastName}
-                  onChangeText={handleLastNameChange}
-                  autoCapitalize="words"
-                  style={[styles.input, { color: colors.ink }]}
-                />
-              </View>
-            </View>
-
-            {/* Username Field */}
-            <View
-              style={[
-                styles.inputField,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: error && (!username.trim() || username.length < 3) ? colors.brand : colors.line,
-                },
-              ]}
-            >
-              <Text style={[styles.atPrefix, { color: colors.muted }]}>@</Text>
-              <TextInput
-                placeholder="Choose username"
-                placeholderTextColor={colors.muted}
-                value={username}
-                onChangeText={(val) => {
-                  setUsernameTouched(true);
-                  setUsername(val.toLowerCase().replace(/[^a-z0-9_.]/g, ''));
-                  if (error) setError(null);
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={[styles.input, { color: colors.ink }]}
-              />
-            </View>
-
-            {/* Email Address */}
-            <View
-              style={[
-                styles.inputField,
-                { backgroundColor: colors.surface, borderColor: colors.line },
-              ]}
-            >
-              <Mail size={18} color={colors.muted} />
-              <TextInput
-                placeholder="Email address"
-                placeholderTextColor={colors.muted}
-                value={email}
-                onChangeText={(val) => {
-                  setEmail(val);
-                  if (error) setError(null);
-                }}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                style={[styles.input, { color: colors.ink }]}
-              />
-            </View>
-
-            {/* Country Selector */}
-            <CountryPicker
-              value={country}
-              onChange={(picked) => {
-                setCountry(picked);
-                setCountryTouched(true);
-                setError(null);
-                applyCountry(picked.iso, picked.name);
-              }}
-            />
-
-            {/* Location Detection Subtitle */}
-            <Text style={[styles.detectedText, { color: colors.muted }]}>
-              {detecting && !country
-                ? 'Finding your country…'
-                : country
-                ? `${
-                    !countryTouched && detected?.iso === country.iso
-                      ? 'Detected from your location'
-                      : 'Selected'
-                  } · App language: ${languageName(prefs.language)}`
-                : 'We match your app language to your country.'}
-            </Text>
-
-            {/* Mobile Number with Country Dial Code */}
-            <View
-              style={[
-                styles.inputField,
-                { backgroundColor: colors.surface, borderColor: colors.line },
-              ]}
-            >
-              <Phone size={18} color={colors.muted} />
-              <Text style={[styles.dialCode, { color: country ? colors.ink : colors.muted }]}>
-                {country?.dial ?? '+ —'}
+              {/* Heading */}
+              <Text style={[styles.title, { color: colors.ink }]}>Create your account</Text>
+              <Text style={[styles.subtitle, { color: colors.muted }]}>
+                A place for fun, happiness and good vibes.
               </Text>
-              <View style={[styles.phoneDivider, { backgroundColor: colors.line }]} />
-              <TextInput
-                placeholder="Mobile number"
-                placeholderTextColor={colors.muted}
-                value={mobile}
-                onChangeText={(val) => {
-                  setMobile(val.replace(/[^\d\s-]/g, ''));
-                  if (error) setError(null);
-                }}
-                keyboardType="phone-pad"
-                style={[styles.input, { color: colors.ink }]}
-              />
-            </View>
 
-            {/* Password */}
-            <View
-              style={[
-                styles.inputField,
-                { backgroundColor: colors.surface, borderColor: colors.line },
-              ]}
-            >
-              <Lock size={18} color={colors.muted} />
-              <TextInput
-                placeholder="Create a password"
-                placeholderTextColor={colors.muted}
-                value={password}
-                onChangeText={(val) => {
-                  setPassword(val);
-                  if (error) setError(null);
-                }}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
-                style={[styles.input, { color: colors.ink }]}
-              />
-              <Pressable
-                onPress={() => setShowPassword((prev) => !prev)}
-                style={styles.eyeBtn}
-                hitSlop={10}
-              >
-                {showPassword ? (
-                  <EyeOff size={18} color={colors.muted} />
+              {/* Form */}
+              <View style={styles.form}>
+                {/* First & Last Name */}
+                <View style={styles.nameRow}>
+                  <View
+                    style={[
+                      styles.inputField,
+                      styles.halfField,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: error && !firstName.trim() ? colors.brand : colors.line,
+                      },
+                    ]}
+                  >
+                    <UserIcon size={18} color={error && !firstName.trim() ? colors.brand : colors.muted} />
+                    <TextInput
+                      placeholder="First name"
+                      placeholderTextColor={colors.muted}
+                      value={firstName}
+                      onChangeText={handleFirstNameChange}
+                      autoCapitalize="words"
+                      style={[styles.input, { color: colors.ink }]}
+                    />
+                  </View>
+
+                  <View
+                    style={[
+                      styles.inputField,
+                      styles.halfField,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: error && !lastName.trim() ? colors.brand : colors.line,
+                      },
+                    ]}
+                  >
+                    <TextInput
+                      placeholder="Last name"
+                      placeholderTextColor={colors.muted}
+                      value={lastName}
+                      onChangeText={handleLastNameChange}
+                      autoCapitalize="words"
+                      style={[styles.input, { color: colors.ink }]}
+                    />
+                  </View>
+                </View>
+
+                {/* Username Field */}
+                <View
+                  style={[
+                    styles.inputField,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: error && (!username.trim() || username.length < 3) ? colors.brand : colors.line,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.atPrefix, { color: colors.muted }]}>@</Text>
+                  <TextInput
+                    placeholder="Choose username"
+                    placeholderTextColor={colors.muted}
+                    value={username}
+                    onChangeText={(val) => {
+                      setUsernameTouched(true);
+                      setUsername(val.toLowerCase().replace(/[^a-z0-9_.]/g, ''));
+                      if (error) setError(null);
+                    }}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={[styles.input, { color: colors.ink }]}
+                  />
+                </View>
+
+                {/* Email Address */}
+                <View
+                  style={[
+                    styles.inputField,
+                    { backgroundColor: colors.surface, borderColor: colors.line },
+                  ]}
+                >
+                  <Mail size={18} color={colors.muted} />
+                  <TextInput
+                    placeholder="Email address"
+                    placeholderTextColor={colors.muted}
+                    value={email}
+                    onChangeText={(val) => {
+                      setEmail(val);
+                      if (error) setError(null);
+                    }}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    style={[styles.input, { color: colors.ink }]}
+                  />
+                </View>
+
+                {/* Country Selector */}
+                <CountryPicker
+                  value={country}
+                  onChange={(picked) => {
+                    setCountry(picked);
+                    setCountryTouched(true);
+                    setError(null);
+                    applyCountry(picked.iso, picked.name);
+                  }}
+                />
+
+                {/* Location Detection Subtitle */}
+                <Text style={[styles.detectedText, { color: colors.muted }]}>
+                  {detecting && !country
+                    ? 'Finding your country…'
+                    : country
+                    ? `${
+                        !countryTouched && detected?.iso === country.iso
+                          ? 'Detected: '
+                          : 'Selected: '
+                      }${country.name}`
+                    : ''}
+                </Text>
+
+                {/* Mobile Phone Input */}
+                <View
+                  style={[
+                    styles.inputField,
+                    { backgroundColor: colors.surface, borderColor: colors.line },
+                  ]}
+                >
+                  <Phone size={18} color={colors.muted} />
+                  <Text style={[styles.dialCode, { color: colors.ink }]}>
+                    {country ? country.dial : '+1'}
+                  </Text>
+                  <View style={[styles.phoneDivider, { backgroundColor: colors.line }]} />
+                  <TextInput
+                    placeholder="Mobile number"
+                    placeholderTextColor={colors.muted}
+                    value={mobile}
+                    onChangeText={(val) => {
+                      setMobile(val);
+                      if (error) setError(null);
+                    }}
+                    keyboardType="phone-pad"
+                    style={[styles.input, { color: colors.ink }]}
+                  />
+                </View>
+
+                {/* Password Input */}
+                <View
+                  style={[
+                    styles.inputField,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: error && password.length < 6 ? colors.brand : colors.line,
+                    },
+                  ]}
+                >
+                  <Lock size={18} color={colors.muted} />
+                  <TextInput
+                    placeholder="Password (min. 6 characters)"
+                    placeholderTextColor={colors.muted}
+                    value={password}
+                    onChangeText={(val) => {
+                      setPassword(val);
+                      if (error) setError(null);
+                    }}
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    style={[styles.input, { color: colors.ink }]}
+                  />
+                  <Pressable
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    style={styles.eyeBtn}
+                    hitSlop={10}
+                  >
+                    {showPassword ? (
+                      <EyeOff size={18} color={colors.muted} />
+                    ) : (
+                      <Eye size={18} color={colors.muted} />
+                    )}
+                  </Pressable>
+                </View>
+
+                {/* Error or Hint */}
+                <View style={styles.hintContainer}>
+                  {error ? (
+                    <View style={styles.errorRow}>
+                      <AlertCircle size={14} color={colors.brand} />
+                      <Text style={[styles.errorText, { color: colors.brand }]}>{error}</Text>
+                    </View>
+                  ) : (
+                    <Text style={[styles.hintText, { color: colors.muted }]}>
+                      We'll send a 6-digit code to verify your email.
+                    </Text>
+                  )}
+                </View>
+
+                {/* Submit Button */}
+                <Pressable
+                  onPress={handleInitiateSignup}
+                  disabled={loading}
+                  style={({ pressed }) => [
+                    styles.submitBtn,
+                    { backgroundColor: colors.brand },
+                    loading && { opacity: 0.75 },
+                    pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
+                  ]}
+                >
+                  {loading ? (
+                    <View style={styles.loadingRow}>
+                      <ActivityIndicator size="small" color="#ffffff" />
+                      <Text style={styles.submitBtnText}>Sending code...</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.submitBtnText}>Continue to Verification</Text>
+                  )}
+                </Pressable>
+              </View>
+
+              {/* Divider: or continue with */}
+              <View style={styles.dividerRow}>
+                <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
+                <Text style={[styles.dividerText, { color: colors.muted }]}>or continue with</Text>
+                <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
+              </View>
+
+              {/* Social Buttons */}
+              <View style={styles.socialRow}>
+                <Pressable
+                  onPress={() => handleSocialAuth('Apple')}
+                  style={[styles.socialBtn, { borderColor: colors.line, backgroundColor: colors.bg }]}
+                >
+                  <Text style={[styles.appleIcon, { color: colors.ink }]}></Text>
+                  <Text style={[styles.socialBtnText, { color: colors.ink }]}>Apple</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => handleSocialAuth('Google')}
+                  style={[styles.socialBtn, { borderColor: colors.line, backgroundColor: colors.bg }]}
+                >
+                  <Text style={styles.googleIconG}>G</Text>
+                  <Text style={[styles.socialBtnText, { color: colors.ink }]}>Google</Text>
+                </Pressable>
+              </View>
+
+              {/* Already have an account? Sign in */}
+              <View style={styles.footerRow}>
+                <Text style={[styles.footerText, { color: colors.muted }]}>
+                  Already have an account?{' '}
+                </Text>
+                <Pressable onPress={() => router.push('/login')} hitSlop={10}>
+                  <Text style={[styles.footerLink, { color: colors.brand }]}>Sign in</Text>
+                  <View style={styles.linkUnderline} />
+                </Pressable>
+              </View>
+
+              {/* Terms disclaimer */}
+              <Text style={[styles.termsText, { color: colors.muted }]}>
+                By continuing you agree to our Terms of Service and Privacy Policy.
+              </Text>
+            </>
+          ) : (
+            /* Step 2: 6-Digit Email Verification */
+            <View style={styles.verifyContainer}>
+              <View style={[styles.verifyIconCircle, { backgroundColor: colors.brand + '15' }]}>
+                <Mail size={32} color={colors.brand} />
+              </View>
+
+              <Text style={[styles.title, { color: colors.ink }]}>Verify your email</Text>
+              <Text style={[styles.subtitle, { color: colors.muted }]}>
+                We sent a 6-digit verification code to <Text style={{ color: colors.ink, fontWeight: '700' }}>{email}</Text>. Enter it below to activate your account.
+              </Text>
+
+              {error && (
+                <View style={[styles.errorBox, { backgroundColor: colors.brand + '12', borderColor: colors.brand }]}>
+                  <AlertCircle size={16} color={colors.brand} />
+                  <Text style={[styles.errorText, { color: colors.brand }]}>{error}</Text>
+                </View>
+              )}
+
+              {/* 6-Digit OTP Field */}
+              <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: colors.line, height: 54 }]}>
+                <TextInput
+                  placeholder="123456"
+                  placeholderTextColor={colors.muted}
+                  value={verificationCode}
+                  onChangeText={(val) => {
+                    setVerificationCode(val.replace(/\D/g, '').slice(0, 6));
+                    if (error) setError(null);
+                  }}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  autoFocus
+                  style={[styles.input, styles.codeInput, { color: colors.ink }]}
+                />
+              </View>
+
+              {/* Resend & Edit Details */}
+              <View style={styles.resendRow}>
+                {resendCooldown > 0 ? (
+                  <Text style={[styles.resendCooldownText, { color: colors.muted }]}>
+                    Resend code in {resendCooldown}s
+                  </Text>
                 ) : (
-                  <Eye size={18} color={colors.muted} />
+                  <Pressable onPress={handleResendSignupCode} disabled={loading}>
+                    <Text style={[styles.resendActiveText, { color: colors.brand }]}>
+                      Didn't get a code? Resend
+                    </Text>
+                  </Pressable>
+                )}
+
+                <Pressable
+                  onPress={() => {
+                    setStep('form');
+                    setError(null);
+                  }}
+                  style={{ marginTop: 10 }}
+                >
+                  <Text style={[styles.editEmailText, { color: colors.muted }]}>
+                    Change email or edit details
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Pressable
+                onPress={handleCompleteSignup}
+                disabled={loading}
+                style={({ pressed }) => [
+                  styles.submitBtn,
+                  { backgroundColor: colors.brand, marginTop: 16 },
+                  loading && { opacity: 0.75 },
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                {loading ? (
+                  <View style={styles.loadingRow}>
+                    <ActivityIndicator size="small" color="#ffffff" />
+                    <Text style={styles.submitBtnText}>Verifying...</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.submitBtnText}>Verify & Create Account</Text>
                 )}
               </Pressable>
             </View>
-
-            {/* Error or Hint */}
-            <View style={styles.hintContainer}>
-              {error ? (
-                <View style={styles.errorRow}>
-                  <AlertCircle size={14} color={colors.brand} />
-                  <Text style={[styles.errorText, { color: colors.brand }]}>{error}</Text>
-                </View>
-              ) : (
-                <Text style={[styles.hintText, { color: colors.muted }]}>
-                  We'll email you a 6-digit code to verify.
-                </Text>
-              )}
-            </View>
-
-            {/* Submit Button */}
-            <Pressable
-              onPress={handleSubmit}
-              disabled={loading}
-              style={({ pressed }) => [
-                styles.submitBtn,
-                { backgroundColor: colors.brand },
-                loading && { opacity: 0.75 },
-                pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
-              ]}
-            >
-              {loading ? (
-                <View style={styles.loadingRow}>
-                  <ActivityIndicator size="small" color="#ffffff" />
-                  <Text style={styles.submitBtnText}>Creating account...</Text>
-                </View>
-              ) : (
-                <Text style={styles.submitBtnText}>Create account</Text>
-              )}
-            </Pressable>
-          </View>
-
-          {/* Divider: or continue with */}
-          <View style={styles.dividerRow}>
-            <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-            <Text style={[styles.dividerText, { color: colors.muted }]}>or continue with</Text>
-            <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-          </View>
-
-          {/* Social Buttons */}
-          <View style={styles.socialRow}>
-            <Pressable
-              onPress={() => handleSocialAuth('Apple')}
-              style={[styles.socialBtn, { borderColor: colors.line, backgroundColor: colors.bg }]}
-            >
-              <Text style={[styles.appleIcon, { color: colors.ink }]}></Text>
-              <Text style={[styles.socialBtnText, { color: colors.ink }]}>Apple</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => handleSocialAuth('Google')}
-              style={[styles.socialBtn, { borderColor: colors.line, backgroundColor: colors.bg }]}
-            >
-              <Text style={styles.googleIconG}>G</Text>
-              <Text style={[styles.socialBtnText, { color: colors.ink }]}>Google</Text>
-            </Pressable>
-          </View>
-
-          {/* Footer: Already have an account? Sign in */}
-          <View style={styles.footerRow}>
-            <Text style={[styles.footerText, { color: colors.muted }]}>
-              Already have an account?{' '}
-            </Text>
-            <Pressable onPress={() => router.replace('/login' as any)}>
-              <View>
-                <Text style={[styles.footerLink, { color: colors.ink }]}>Sign in</Text>
-                <View style={styles.linkUnderline} />
-              </View>
-            </Pressable>
-          </View>
-
-          {/* Terms disclaimer */}
-          <Text style={[styles.termsText, { color: colors.muted }]}>
-            By continuing you agree to our Terms of Service and Privacy Policy.
-          </Text>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -493,6 +649,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 6,
     marginBottom: 24,
+    paddingHorizontal: 10,
+    lineHeight: 20,
   },
   form: {
     width: '100%',
@@ -515,6 +673,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     gap: 10,
   },
+  atPrefix: {
+    fontSize: 16,
+    fontWeight: '700',
+    paddingLeft: 2,
+    marginRight: -4,
+  },
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -526,16 +690,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  atPrefix: {
-    fontSize: 16,
-    fontWeight: '700',
-    paddingLeft: 2,
-    marginRight: -4,
-  },
   input: {
     flex: 1,
     height: '100%',
     fontSize: 15,
+  },
+  codeInput: {
+    letterSpacing: 6,
+    fontSize: 20,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   detectedText: {
     fontSize: 12,
@@ -568,6 +732,16 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  errorBox: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 12,
   },
   submitBtn: {
     height: 50,
@@ -654,5 +828,33 @@ const styles = StyleSheet.create({
     marginTop: 28,
     lineHeight: 16,
     paddingHorizontal: 20,
+  },
+  verifyContainer: {
+    width: '100%',
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  verifyIconCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  resendRow: {
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  resendCooldownText: {
+    fontSize: 13,
+  },
+  resendActiveText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  editEmailText: {
+    fontSize: 13,
+    textDecorationLine: 'underline',
   },
 });

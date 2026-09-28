@@ -122,12 +122,45 @@ export class ApiClient {
   }
 
   // --- Authentication Endpoints ---
+  public async sendVerificationCode(
+    email: string,
+    type: 'signup' | 'password_reset',
+  ): Promise<{ success: boolean; message: string }> {
+    return this.request<{ success: boolean; message: string }>('/auth/send-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email, type }),
+    });
+  }
+
+  public async verifyCode(
+    email: string,
+    code: string,
+    type: 'signup' | 'password_reset',
+  ): Promise<{ valid: boolean; message: string }> {
+    return this.request<{ valid: boolean; message: string }>('/auth/verify-code', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, type }),
+    });
+  }
+
+  public async resetPassword(data: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<{ success: boolean; message: string }> {
+    return this.request<{ success: boolean; message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   public async signup(data: {
     username: string;
     name: string;
     email: string;
     password: string;
     avatar?: string;
+    verificationCode?: string;
   }): Promise<AuthResponse> {
     const res = await this.request<AuthResponse>('/auth/signup', {
       method: 'POST',

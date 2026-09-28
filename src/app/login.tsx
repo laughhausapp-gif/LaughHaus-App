@@ -182,7 +182,7 @@ export default function LoginScreen() {
 
               {/* Forgot Password Link */}
               <Pressable
-                onPress={() => toast('Password reset link sent to your email')}
+                onPress={() => router.push('/forgot-password' as any)}
                 style={styles.forgotBtn}
               >
                 <Text style={[styles.forgotText, { color: colors.brand }]}>Forgot password?</Text>
