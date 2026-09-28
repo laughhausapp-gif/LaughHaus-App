@@ -28,10 +28,15 @@ import { useApp, formatBackendUser } from '../../contexts/AppContext';
 import { api } from '../../services/api/client';
 
 function formatBackendVideo(v: any): Video {
+  const posterUrl = api.resolveMediaUrl(
+    v.poster || v.thumbnailUrl || 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
+  );
+  const videoUri = v.playbackUrl ? api.resolveMediaUrl(v.playbackUrl) : undefined;
+
   return {
     id: v.id,
-    poster: v.poster || v.thumbnailUrl || 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
-    videoUri: v.playbackUrl || undefined,
+    poster: posterUrl,
+    videoUri: videoUri,
     userId: v.userId,
     caption: v.caption || '',
     hashtags: v.tags || [],
@@ -45,6 +50,10 @@ function formatBackendVideo(v: any): Video {
     saves: '0',
     category: 'Comedy',
     views: v.views || '0',
+    isLiked: Boolean(v.isLiked),
+    isSaved: Boolean(v.isBookmarked),
+    kind: v.kind || 'video',
+    mediaEdit: v.mediaEdit || undefined,
   };
 }
 

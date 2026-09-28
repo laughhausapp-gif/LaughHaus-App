@@ -101,7 +101,7 @@ export default function EditorScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
   const { toast } = useApp();
-  const params = useLocalSearchParams<{ filter?: string; effect?: string }>();
+  const params = useLocalSearchParams<{ src?: string; filter?: string; effect?: string }>();
 
   const api = useMediaEdit({
     filter: params.filter || 'Original',
@@ -110,7 +110,7 @@ export default function EditorScreen() {
 
   const [tool, setTool] = useState<Tool>('Filters');
   const [clips, setClips] = useState<Clip[]>([
-    { id: 'c1', src: posters.dance, seconds: 28 },
+    { id: 'c1', src: params.src || posters.dance, seconds: 28 },
     { id: 'c2', src: posters.friends, seconds: 22 },
     { id: 'c3', src: posters.travel, seconds: 22 },
   ]);

@@ -246,6 +246,63 @@ export class ApiClient {
   }
 
   // --- Cloudflare Stream Direct Upload & Publish ---
+  public resolveMediaUrl(url?: string): string {
+    if (!url) return '';
+    if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('file://')) {
+      return url;
+    }
+    return `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
+  }
+
+  public async uploadMediaFile(
+    fileUri: string,
+    kind: 'video' | 'photo',
+    extraData?: {
+      caption?: string;
+      tags?: string[];
+      destination?: string;
+      mediaEdit?: any;
+      allowComments?: boolean;
+      allowDuet?: boolean;
+      allowStitch?: boolean;
+    },
+  ) {
+    const token = await this.getAuthToken();
+    const formData = new FormData();
+    const ext = kind === 'photo' ? 'jpg' : 'mp4';
+    const type = kind === 'photo' ? 'image/jpeg' : 'video/mp4';
+
+    formData.append('file', {
+      uri: fileUri,
+      name: `laughhaus_${Date.now()}.${ext}`,
+      type,
+    } as any);
+
+    formData.append('kind', kind);
+    if (extraData?.caption) formData.append('caption', extraData.caption);
+    if (extraData?.tags) formData.append('tags', JSON.stringify(extraData.tags));
+    if (extraData?.destination) formData.append('destination', extraData.destination);
+    if (extraData?.mediaEdit) formData.append('mediaEdit', JSON.stringify(extraData.mediaEdit));
+    if (extraData?.allowComments !== undefined) formData.append('allowComments', String(extraData.allowComments));
+    if (extraData?.allowDuet !== undefined) formData.append('allowDuet', String(extraData.allowDuet));
+    if (extraData?.allowStitch !== undefined) formData.append('allowStitch', String(extraData.allowStitch));
+
+    const response = await fetch(`${this.baseUrl}/videos/upload`, {
+      method: 'POST',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Upload failed (${response.status}): ${errText}`);
+    }
+
+    return response.json();
+  }
+
   public async getCloudflareUploadUrl(maxDurationSeconds = 600): Promise<DirectUploadResult> {
     return this.request<DirectUploadResult>('/stream/direct-upload-url', {
       method: 'POST',

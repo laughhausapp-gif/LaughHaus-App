@@ -121,43 +121,40 @@ export default function PostCreateScreen() {
     setChooserOpen(false);
     setDestination(target);
     setUploading(true);
-    setProgress(15);
+    setProgress(20);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 
     try {
       const token = await api.getAuthToken();
       if (token) {
-        setProgress(35);
-        // 1. Request direct upload ticket from NestJS backend
-        const uploadRes = await api.getCloudflareUploadUrl(600).catch(() => null);
+        setProgress(45);
 
-        if (uploadRes?.uploadUrl) {
-          setProgress(55);
-          // 2. Direct creator upload directly to Cloudflare
-          if (media.src && (media.src.startsWith('file://') || media.src.startsWith('content://'))) {
-            try {
-              const formData = new FormData();
-              formData.append('file', {
-                uri: media.src,
-                name: `laughhaus_${Date.now()}.${media.kind === 'photo' ? 'jpg' : 'mp4'}`,
-                type: media.kind === 'photo' ? 'image/jpeg' : 'video/mp4',
-              } as any);
+        const isLocalFile =
+          media.src &&
+          (media.src.startsWith('file://') ||
+            media.src.startsWith('content://') ||
+            media.src.startsWith('ph://'));
 
-              await fetch(uploadRes.uploadUrl, {
-                method: 'POST',
-                body: formData,
-              });
-            } catch {
-              // Upload error handled gracefully
-            }
-          }
-
-          setProgress(85);
-          // 3. Inform backend of publish metadata
-          if (uploadRes.videoId) {
+        if (isLocalFile) {
+          setProgress(70);
+          // Upload real video or photo directly to backend with filter & metadata
+          await api.uploadMediaFile(media.src, media.kind, {
+            caption,
+            destination: target,
+            mediaEdit: media.edit,
+            allowComments: permissions['Allow comments'],
+            allowDuet: permissions['Allow Duet'],
+            allowStitch: permissions['Allow Stitch'],
+          });
+        } else {
+          // Cloudflare Stream upload ticket
+          setProgress(60);
+          const uploadRes = await api.getCloudflareUploadUrl(600).catch(() => null);
+          if (uploadRes?.videoId) {
             await api.publishVideo(uploadRes.videoId, {
               caption,
               destination: target,
+              mediaEdit: media.edit,
               allowComments: permissions['Allow comments'],
               allowDuet: permissions['Allow Duet'],
               allowStitch: permissions['Allow Stitch'],
@@ -165,8 +162,8 @@ export default function PostCreateScreen() {
           }
         }
       }
-    } catch {
-      // Fallback smoothly
+    } catch (err: any) {
+      console.warn('Publish error:', err?.message);
     }
 
     setProgress(100);

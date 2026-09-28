@@ -10,11 +10,14 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Camera, Upload, Image as ImageIcon, Type, X } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useApp } from '../../contexts/AppContext';
 
 export default function CreateIndexScreen() {
   const { colors } = useTheme();
+  const { toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
@@ -24,6 +27,31 @@ export default function CreateIndexScreen() {
   const navigateTo = (path: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     router.push(path as any);
+  };
+
+  const handleUploadVideo = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        toast('Gallery permission is required to upload videos');
+        navigateTo('/editor');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        allowsEditing: false,
+        quality: 0.9,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        router.push({
+          pathname: '/editor',
+          params: { src: result.assets[0].uri, kind: 'video' },
+        });
+      }
+    } catch {
+      navigateTo('/editor');
+    }
   };
 
   return (
@@ -70,7 +98,7 @@ export default function CreateIndexScreen() {
 
         {/* Upload Video Option */}
         <Pressable
-          onPress={() => navigateTo('/editor')}
+          onPress={handleUploadVideo}
           style={({ pressed }) => [
             styles.optionCard,
             styles.secondaryCard,

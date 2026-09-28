@@ -53,12 +53,51 @@ export function FeedVideo({
   const { guard, toast } = useApp();
   const creator = getUser(video.userId);
 
+  const parseCount = (val: string | number) => {
+    if (typeof val === 'number') return val;
+    const clean = String(val).replace(/,/g, '');
+    if (clean.endsWith('K') || clean.endsWith('k')) return Math.round(parseFloat(clean) * 1000);
+    if (clean.endsWith('M') || clean.endsWith('m')) return Math.round(parseFloat(clean) * 1000000);
+    return parseInt(clean, 10) || 0;
+  };
+
   const [isPlaying, setIsPlaying] = useState(isActive);
-  const [liked, setLiked] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [liked, setLiked] = useState(video.isLiked ?? false);
+  const [likesCount, setLikesCount] = useState<number>(parseCount(video.likes));
+  const [saved, setSaved] = useState(video.isSaved ?? false);
   const [reposted, setReposted] = useState(false);
   const [following, setFollowing] = useState(creator.isFollowing ?? false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
+
+  // Filter overlay calculation
+  let filterOverlayColor: string | null = null;
+  const filterName = video.mediaEdit?.filter;
+  switch (filterName) {
+    case 'Warm':
+      filterOverlayColor = 'rgba(255, 160, 40, 0.16)';
+      break;
+    case 'Golden':
+      filterOverlayColor = 'rgba(245, 197, 66, 0.22)';
+      break;
+    case 'Cool':
+      filterOverlayColor = 'rgba(47, 128, 237, 0.16)';
+      break;
+    case 'Vivid':
+      filterOverlayColor = 'rgba(255, 40, 40, 0.10)';
+      break;
+    case 'Mono':
+    case 'Noir':
+      filterOverlayColor = 'rgba(30, 30, 30, 0.40)';
+      break;
+    case 'Fade':
+      filterOverlayColor = 'rgba(255, 255, 255, 0.14)';
+      break;
+    case 'Film':
+      filterOverlayColor = 'rgba(200, 160, 110, 0.20)';
+      break;
+    default:
+      filterOverlayColor = null;
+  }
 
   // Playback progress
   const [progress, setProgress] = useState(0);
@@ -73,12 +112,13 @@ export function FeedVideo({
   // Expo Video Player
   const player = useVideoPlayer(videoSource, (p) => {
     p.loop = true;
-    if (isActive) {
+    if (isActive && video.kind !== 'photo') {
       p.play();
     }
   });
 
   useEffect(() => {
+    if (video.kind === 'photo') return;
     if (isActive) {
       player.play();
       setIsPlaying(true);
@@ -86,18 +126,18 @@ export function FeedVideo({
       player.pause();
       setIsPlaying(false);
     }
-  }, [isActive, player]);
+  }, [isActive, player, video.kind]);
 
   // Track progress
   useEffect(() => {
-    if (!isActive || !isPlaying) return;
+    if (!isActive || !isPlaying || video.kind === 'photo') return;
     const interval = setInterval(() => {
       if (player.duration > 0) {
         setProgress((player.currentTime / player.duration) * 100);
       }
     }, 250);
     return () => clearInterval(interval);
-  }, [isActive, isPlaying, player]);
+  }, [isActive, isPlaying, player, video.kind]);
 
   // Handle single tap to toggle play/pause, double tap to like
   const handlePressVideo = () => {
@@ -108,6 +148,7 @@ export function FeedVideo({
       lastTapRef.current = 0;
       if (!liked) {
         setLiked(true);
+        setLikesCount((c) => c + 1);
         api.toggleLike(video.id).catch(() => {});
       }
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -116,12 +157,14 @@ export function FeedVideo({
       lastTapRef.current = now;
       setTimeout(() => {
         if (lastTapRef.current !== 0 && Date.now() - lastTapRef.current >= DOUBLE_PRESS_DELAY) {
-          if (isPlaying) {
-            player.pause();
-            setIsPlaying(false);
-          } else {
-            player.play();
-            setIsPlaying(true);
+          if (video.kind !== 'photo') {
+            if (isPlaying) {
+              player.pause();
+              setIsPlaying(false);
+            } else {
+              player.play();
+              setIsPlaying(true);
+            }
           }
           lastTapRef.current = 0;
         }
@@ -149,7 +192,9 @@ export function FeedVideo({
 
   const toggleLike = () => {
     guard(() => {
-      setLiked((prev) => !prev);
+      const nextLiked = !liked;
+      setLiked(nextLiked);
+      setLikesCount((c) => Math.max(0, nextLiked ? c + 1 : c - 1));
       api.toggleLike(video.id).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     });
@@ -180,10 +225,11 @@ export function FeedVideo({
 
   const handleFollow = () => {
     guard(() => {
-      setFollowing(true);
+      const nextFollow = !following;
+      setFollowing(nextFollow);
       api.toggleFollow(creator.id).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      toast(`Following @${creator.username}`);
+      toast(nextFollow ? `Following @${creator.username}` : `Unfollowed @${creator.username}`);
     });
   };
 
@@ -199,22 +245,39 @@ export function FeedVideo({
     <View style={[styles.container, itemHeight ? { height: itemHeight } : null]}>
       {/* Video / Poster Background */}
       <Pressable onPress={handlePressVideo} style={StyleSheet.absoluteFill}>
-        <VideoView
-          player={player}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          nativeControls={false}
-        />
+        {video.kind === 'photo' ? (
+          <Image
+            source={resolveAsset(video.poster)}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+          />
+        ) : (
+          <>
+            <VideoView
+              player={player}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              nativeControls={false}
+            />
+            {/* Fallback image if video not loaded */}
+            <Image
+              source={resolveAsset(video.poster)}
+              style={[StyleSheet.absoluteFill, { opacity: isPlaying ? 0 : 0.5 }]}
+              contentFit="cover"
+            />
+          </>
+        )}
 
-        {/* Fallback image if video not loaded */}
-        <Image
-          source={resolveAsset(video.poster)}
-          style={[StyleSheet.absoluteFill, { opacity: isPlaying ? 0 : 0.5 }]}
-          contentFit="cover"
-        />
+        {/* Filter Overlay */}
+        {filterOverlayColor && (
+          <View
+            style={[StyleSheet.absoluteFill, { backgroundColor: filterOverlayColor }]}
+            pointerEvents="none"
+          />
+        )}
 
         {/* Paused Icon Overlay */}
-        {!isPlaying && (
+        {video.kind !== 'photo' && !isPlaying && (
           <View style={styles.pausedOverlay}>
             <View style={styles.playIconCircle}>
               <Play size={36} color="#ffffff" fill="#ffffff" style={{ marginLeft: 4 }} />
@@ -257,7 +320,13 @@ export function FeedVideo({
             fill={liked ? '#ff3045' : 'none'}
             strokeWidth={1.9}
           />
-          <Text style={styles.actionText}>{video.likes}</Text>
+          <Text style={styles.actionText}>
+            {likesCount > 0
+              ? likesCount >= 1000
+                ? `${(likesCount / 1000).toFixed(1)}K`
+                : likesCount.toString()
+              : '0'}
+          </Text>
         </Pressable>
 
         {/* Comments Button */}

@@ -30,6 +30,10 @@ export interface Video {
   saves: string;
   category: string;
   views: string;
+  isLiked?: boolean;
+  isSaved?: boolean;
+  kind?: 'video' | 'photo';
+  mediaEdit?: any;
 }
 
 export interface Comment {

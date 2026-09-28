@@ -121,7 +121,15 @@ export function CommentsSheet({ open, onClose, count, videoId }: CommentsSheetPr
 
       // Sync to backend if videoId is provided
       if (videoId) {
-        api.addComment(videoId, text, replyTo?.rootId).catch(() => {});
+        api.addComment(videoId, text, replyTo?.rootId)
+          .then((res) => {
+            if (res?.id) {
+              setList((prev) =>
+                prev.map((c) => (c.id === newComment.id ? { ...c, id: res.id } : c))
+              );
+            }
+          })
+          .catch(() => {});
       }
 
       setDraft('');

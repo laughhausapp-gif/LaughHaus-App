@@ -21,6 +21,7 @@ import { videos } from '../../data/videos';
 import { resolveAsset } from '../../data/assets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_ITEM_SIZE = (SCREEN_WIDTH - 4) / 3;
@@ -47,6 +48,7 @@ export default function UserProfileScreen() {
         toast(next ? `Following @${user.username}` : `Unfollowed @${user.username}`);
         return next;
       });
+      api.toggleFollow(user.id).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     });
   };
