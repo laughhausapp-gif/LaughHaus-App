@@ -77,7 +77,7 @@ export default function ForgotPasswordScreen() {
       await api.sendVerificationCode(cleanEmail, 'password_reset');
       setLoading(false);
       setStep('code');
-      setResendCooldown(60);
+      setResendCooldown(120);
       toast(`Verification code sent to ${cleanEmail}`);
     } catch (err: any) {
       setLoading(false);
@@ -95,7 +95,7 @@ export default function ForgotPasswordScreen() {
     try {
       await api.sendVerificationCode(email.trim().toLowerCase(), 'password_reset');
       setLoading(false);
-      setResendCooldown(60);
+      setResendCooldown(120);
       toast('A new 6-digit code has been sent.');
     } catch (err: any) {
       setLoading(false);
@@ -296,7 +296,7 @@ export default function ForgotPasswordScreen() {
               <View style={styles.resendRow}>
                 {resendCooldown > 0 ? (
                   <Text style={[styles.resendCooldownText, { color: colors.muted }]}>
-                    Resend code in {resendCooldown}s
+                    Resend code in {Math.floor(resendCooldown / 60)}:{resendCooldown % 60 < 10 ? '0' : ''}{resendCooldown % 60}
                   </Text>
                 ) : (
                   <Pressable onPress={handleResendCode} disabled={loading}>

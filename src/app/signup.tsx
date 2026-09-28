@@ -149,7 +149,7 @@ export default function SignUpScreen() {
       await api.sendVerificationCode(cleanEmail, 'signup');
       setLoading(false);
       setStep('verify');
-      setResendCooldown(60);
+      setResendCooldown(120);
       toast(`Verification code sent to ${cleanEmail}`);
     } catch (err: any) {
       setLoading(false);
@@ -167,7 +167,7 @@ export default function SignUpScreen() {
     try {
       await api.sendVerificationCode(email.trim().toLowerCase(), 'signup');
       setLoading(false);
-      setResendCooldown(60);
+      setResendCooldown(120);
       toast('A new 6-digit code has been sent.');
     } catch (err: any) {
       setLoading(false);
@@ -561,7 +561,7 @@ export default function SignUpScreen() {
               <View style={styles.resendRow}>
                 {resendCooldown > 0 ? (
                   <Text style={[styles.resendCooldownText, { color: colors.muted }]}>
-                    Resend code in {resendCooldown}s
+                    Resend code in {Math.floor(resendCooldown / 60)}:{resendCooldown % 60 < 10 ? '0' : ''}{resendCooldown % 60}
                   </Text>
                 ) : (
                   <Pressable onPress={handleResendSignupCode} disabled={loading}>
