@@ -95,9 +95,17 @@ export default function PostCreateScreen() {
     effect?: string;
   }>();
 
+  const isDetectedPhoto =
+    params.kind === 'photo' ||
+    (params.src
+      ? /\.(jpe?g|png|webp|heic|gif)(\?|$)/i.test(params.src) ||
+        params.src.includes('images.unsplash.com') ||
+        params.src.startsWith('data:image/')
+      : false);
+
   const media: EditedMedia = {
     src: params.src || '',
-    kind: params.kind || 'video',
+    kind: isDetectedPhoto ? 'photo' : (params.kind || 'video'),
     edit: {
       ...defaultEdit,
       filter: params.filter || 'Original',

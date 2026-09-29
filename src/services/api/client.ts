@@ -412,9 +412,17 @@ export class ApiClient {
       throw new Error('Could not obtain Cloudflare Stream upload ticket.');
     }
 
-    // 2. Prepare normalized local URI (cache if iOS Photos or content provider)
+    // 2. Prepare normalized local URI
     let uploadUri = fileUri;
-    if (
+    if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+      try {
+        const dest = `${FileSystem.cacheDirectory}laughhaus_stream_remote_${Date.now()}.mp4`;
+        const dl = await FileSystem.downloadAsync(fileUri, dest);
+        uploadUri = dl.uri;
+      } catch (dlErr) {
+        console.warn('Failed downloading remote media for upload, using original:', dlErr);
+      }
+    } else if (
       fileUri.startsWith('ph://') ||
       fileUri.startsWith('content://') ||
       fileUri.startsWith('assets-library://')
@@ -436,6 +444,7 @@ export class ApiClient {
         httpMethod: 'POST',
         uploadType: FileSystem.FileSystemUploadType.MULTIPART,
         fieldName: 'file',
+        mimeType: 'video/mp4',
       },
     );
 
@@ -450,7 +459,9 @@ export class ApiClient {
         const parsed = JSON.parse(uploadResult.body);
         if (parsed.errors?.[0]?.message) errorMsg = parsed.errors[0].message;
         else if (parsed.message) errorMsg = parsed.message;
-      } catch {}
+      } catch {
+        if (uploadResult.body) errorMsg += `: ${uploadResult.body}`;
+      }
       throw new Error(errorMsg);
     }
   }

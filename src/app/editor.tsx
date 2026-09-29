@@ -159,11 +159,9 @@ export default function EditorScreen() {
     const firstSrc = clips[0].src;
     const isPhoto =
       params.kind === 'photo' ||
-      firstSrc.toLowerCase().endsWith('.jpg') ||
-      firstSrc.toLowerCase().endsWith('.jpeg') ||
-      firstSrc.toLowerCase().endsWith('.png') ||
-      firstSrc.toLowerCase().endsWith('.heic') ||
-      firstSrc.toLowerCase().endsWith('.webp');
+      /\.(jpe?g|png|webp|heic|gif)(\?|$)/i.test(firstSrc) ||
+      firstSrc.includes('images.unsplash.com') ||
+      firstSrc.startsWith('data:image/');
 
     router.push({
       pathname: '/post',
