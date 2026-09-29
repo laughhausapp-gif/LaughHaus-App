@@ -11,18 +11,18 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { Search, Flame, Play, ChevronRight, Music, Hash, Radio } from 'lucide-react-native';
+import { Search, Flame, Play, ChevronRight, Hash } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
-import { categories, hashtags, sounds, liveRooms } from '../../data/discover';
-import { videos } from '../../data/videos';
-import { users, getUser } from '../../data/users';
+import { categories, hashtags, sounds } from '../../data/discover';
 import { resolveAsset } from '../../data/assets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 
+import { api } from '../../services/api/client';
+
 export default function DiscoverScreen() {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const { t } = usePreferences();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -30,9 +30,35 @@ export default function DiscoverScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
   const [selectedCategory, setSelectedCategory] = useState('Trending');
+  const [feedVideos, setFeedVideos] = useState<any[]>([]);
 
-  const featured = videos[1];
-  const featuredCreator = getUser(featured.userId);
+  React.useEffect(() => {
+    api.getFeed('for_you', 1, 10)
+      .then((res) => {
+        if (res?.data && res.data.length > 0) {
+          const valid = res.data.filter(
+            (v: any) =>
+              v.id !== 'v1' &&
+              v.id !== 'v2' &&
+              v.id !== 'v3' &&
+              v.user?.username !== 'amarabell' &&
+              v.user?.username !== 'marcus_comedy'
+          );
+          setFeedVideos(valid);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const featured = feedVideos[0];
+  const featuredCreator = featured?.user;
+  const trendingCreators = Array.from(
+    new Map(
+      feedVideos
+        .filter((v) => v.user)
+        .map((v) => [v.user.id, v.user])
+    ).values()
+  );
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
@@ -87,79 +113,85 @@ export default function DiscoverScreen() {
         </ScrollView>
 
         {/* Featured Banner Hero */}
-        <View style={styles.featuredContainer}>
-          <Pressable
-            onPress={() => router.push(`/video/${featured.id}` as any)}
-            style={styles.featuredCard}
-          >
-            <Image
-              source={resolveAsset(featured.poster)}
-              style={styles.featuredImage}
-              contentFit="cover"
-            />
-            {/* Trending Badge */}
-            <View style={[styles.trendingBadge, { backgroundColor: colors.brand }]}>
-              <Flame size={12} color="#ffffff" />
-              <Text style={styles.trendingText}>#1 Trending</Text>
-            </View>
-
-            {/* Gradient / Caption Info */}
-            <View style={styles.featuredOverlay}>
-              <Text style={styles.featuredCaption} numberOfLines={2}>
-                {featured.caption}
-              </Text>
-              <View style={styles.featuredMeta}>
-                <Text style={styles.featuredAuthor}>@{featuredCreator.username}</Text>
-                <View style={styles.featuredViews}>
-                  <Play size={10} color="#ffffff" fill="#ffffff" />
-                  <Text style={styles.featuredViewsText}>{featured.views} views</Text>
-                </View>
-              </View>
-            </View>
-          </Pressable>
-        </View>
-
-        {/* Trending Creators */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.ink }]}>Trending Creators</Text>
-          <Pressable
-            onPress={() => router.push('/search' as any)}
-            style={styles.seeAllBtn}
-          >
-            <Text style={[styles.seeAllText, { color: colors.muted }]}>See all</Text>
-            <ChevronRight size={14} color={colors.muted} />
-          </Pressable>
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.creatorsScroll}
-        >
-          {users.map((u) => (
+        {featured ? (
+          <View style={styles.featuredContainer}>
             <Pressable
-              key={u.id}
-              onPress={() => router.push(`/user/${u.id}` as any)}
-              style={[styles.creatorCard, { backgroundColor: colors.surface }]}
+              onPress={() => router.push(`/video/${featured.id}` as any)}
+              style={styles.featuredCard}
             >
-              <Avatar src={u.avatar} size={54} ring="story" />
-              <View style={styles.creatorMeta}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Text style={[styles.creatorCardName, { color: colors.ink }]} numberOfLines={1}>
-                    {u.name}
-                  </Text>
-                  {u.verified && <VerifiedBadge size={12} />}
+              <Image
+                source={resolveAsset(featured.poster || featured.thumbnailUrl)}
+                style={styles.featuredImage}
+                contentFit="cover"
+              />
+              {/* Trending Badge */}
+              <View style={[styles.trendingBadge, { backgroundColor: colors.brand }]}>
+                <Flame size={12} color="#ffffff" />
+                <Text style={styles.trendingText}>#1 Trending</Text>
+              </View>
+
+              {/* Gradient / Caption Info */}
+              <View style={styles.featuredOverlay}>
+                <Text style={styles.featuredCaption} numberOfLines={2}>
+                  {featured.caption || 'Featured on LaughHaus'}
+                </Text>
+                <View style={styles.featuredMeta}>
+                  <Text style={styles.featuredAuthor}>@{featuredCreator?.username || 'creator'}</Text>
+                  <View style={styles.featuredViews}>
+                    <Play size={10} color="#ffffff" fill="#ffffff" />
+                    <Text style={styles.featuredViewsText}>{featured.views || '0'} views</Text>
+                  </View>
                 </View>
-                <Text style={[styles.creatorCardUser, { color: colors.muted }]} numberOfLines={1}>
-                  @{u.username}
-                </Text>
-                <Text style={[styles.creatorCardFollowers, { color: colors.brand }]}>
-                  {u.followers} followers
-                </Text>
               </View>
             </Pressable>
-          ))}
-        </ScrollView>
+          </View>
+        ) : null}
+
+        {/* Trending Creators */}
+        {trendingCreators.length > 0 && (
+          <>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.ink }]}>Trending Creators</Text>
+              <Pressable
+                onPress={() => router.push('/search' as any)}
+                style={styles.seeAllBtn}
+              >
+                <Text style={[styles.seeAllText, { color: colors.muted }]}>See all</Text>
+                <ChevronRight size={14} color={colors.muted} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.creatorsScroll}
+            >
+              {trendingCreators.map((u: any) => (
+                <Pressable
+                  key={u.id}
+                  onPress={() => router.push(`/user/${u.id}` as any)}
+                  style={[styles.creatorCard, { backgroundColor: colors.surface }]}
+                >
+                  <Avatar src={u.avatar} size={54} ring="story" />
+                  <View style={styles.creatorMeta}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Text style={[styles.creatorCardName, { color: colors.ink }]} numberOfLines={1}>
+                        {u.name || u.username}
+                      </Text>
+                      {u.verified && <VerifiedBadge size={12} />}
+                    </View>
+                    <Text style={[styles.creatorCardUser, { color: colors.muted }]} numberOfLines={1}>
+                      @{u.username}
+                    </Text>
+                    <Text style={[styles.creatorCardFollowers, { color: colors.brand }]}>
+                      {u.followersCount ?? 0} followers
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </>
+        )}
 
         {/* Trending Hashtags */}
         <View style={styles.sectionHeader}>

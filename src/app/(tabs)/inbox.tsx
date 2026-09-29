@@ -212,6 +212,17 @@ export default function InboxScreen() {
               </Pressable>
             );
           }}
+          ListEmptyComponent={
+            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 80, paddingHorizontal: 32 }}>
+              <MessageCircle size={48} color={colors.muted} style={{ marginBottom: 12, opacity: 0.6 }} />
+              <Text style={{ color: colors.ink, fontSize: 18, fontWeight: '700', marginBottom: 6, textAlign: 'center' }}>
+                No messages yet
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
+                Direct messages from people you follow will appear here.
+              </Text>
+            </View>
+          }
         />
       ) : (
         <FlatList
@@ -258,6 +269,17 @@ export default function InboxScreen() {
               </Pressable>
             );
           }}
+          ListEmptyComponent={
+            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 80, paddingHorizontal: 32 }}>
+              <Bell size={48} color={colors.muted} style={{ marginBottom: 12, opacity: 0.6 }} />
+              <Text style={{ color: colors.ink, fontSize: 18, fontWeight: '700', marginBottom: 6, textAlign: 'center' }}>
+                All caught up
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
+                When you receive likes, comments, or followers, they'll appear here.
+              </Text>
+            </View>
+          }
         />
       )}
     </SafeAreaView>

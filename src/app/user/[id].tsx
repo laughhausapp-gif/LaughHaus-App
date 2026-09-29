@@ -12,12 +12,11 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
-import { ArrowLeft, MessageCircle, Share2, Play, Grid } from 'lucide-react-native';
+import { ArrowLeft, Share2, Play, Grid } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { getUser } from '../../data/users';
-import { videos } from '../../data/videos';
 import { resolveAsset } from '../../data/assets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
@@ -28,7 +27,7 @@ const GRID_ITEM_SIZE = (SCREEN_WIDTH - 4) / 3;
 
 export default function UserProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const user = getUser(id ?? 'u1');
+  const user = getUser(id ?? '');
   const { colors } = useTheme();
   const { guard, toast } = useApp();
   const insets = useSafeAreaInsets();
@@ -37,9 +36,20 @@ export default function UserProfileScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
   const [isFollowing, setIsFollowing] = useState(user.isFollowing ?? false);
+  const [fetchedVideos, setFetchedVideos] = useState<any[]>([]);
 
-  const userVideos = videos.filter((v) => v.userId === user.id);
-  const displayVideos = userVideos.length > 0 ? userVideos : videos.slice(0, 3);
+  React.useEffect(() => {
+    if (!user?.id) return;
+    api.getUserVideos(user.id)
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setFetchedVideos(data);
+        }
+      })
+      .catch(() => {});
+  }, [user?.id]);
+
+  const displayVideos = fetchedVideos;
 
   const toggleFollow = () => {
     guard(() => {
@@ -126,25 +136,33 @@ export default function UserProfileScreen() {
           </View>
         </View>
 
-        <View style={styles.gridContainer}>
-          {displayVideos.map((video) => (
-            <Pressable
-              key={video.id}
-              onPress={() => router.push(`/video/${video.id}` as any)}
-              style={styles.gridCard}
-            >
-              <Image
-                source={resolveAsset(video.poster)}
-                style={styles.gridImage}
-                contentFit="cover"
-              />
-              <View style={styles.gridOverlay}>
-                <Play size={11} color="#ffffff" fill="#ffffff" />
-                <Text style={styles.gridViews}>{video.views}</Text>
-              </View>
-            </Pressable>
-          ))}
-        </View>
+        {displayVideos.length > 0 ? (
+          <View style={styles.gridContainer}>
+            {displayVideos.map((video) => (
+              <Pressable
+                key={video.id}
+                onPress={() => router.push(`/video/${video.id}` as any)}
+                style={styles.gridCard}
+              >
+                <Image
+                  source={resolveAsset(video.poster || video.thumbnailUrl)}
+                  style={styles.gridImage}
+                  contentFit="cover"
+                />
+                <View style={styles.gridOverlay}>
+                  <Play size={11} color="#ffffff" fill="#ffffff" />
+                  <Text style={styles.gridViews}>{video.views || '0'}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 48, paddingHorizontal: 32 }}>
+            <Text style={{ color: colors.muted, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>
+              No videos posted yet
+            </Text>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
