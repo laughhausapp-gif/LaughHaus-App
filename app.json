@@ -7,11 +7,6 @@
     "icon": "./assets/images/laughhausIcon1080.png",
     "scheme": "laughhausnewapp",
     "userInterfaceStyle": "automatic",
-    "splash": {
-      "image": "./assets/images/laughhausIcon512.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#000000"
-    },
     "ios": {
       "icon": "./assets/images/laughhausIcon1080.png"
     },
