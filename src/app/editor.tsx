@@ -142,7 +142,8 @@ export default function EditorScreen() {
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['videos', 'images'],
-        quality: 0.9,
+        quality: 0.85,
+        videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
       });
       if (!res.canceled && res.assets && res.assets.length > 0) {
         setClips([{ id: `c_${Date.now()}`, src: res.assets[0].uri, seconds: 15 }]);

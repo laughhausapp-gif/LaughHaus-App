@@ -40,7 +40,8 @@ export default function CreateIndexScreen() {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['videos'],
         allowsEditing: false,
-        quality: 0.9,
+        quality: 0.85,
+        videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         router.push({

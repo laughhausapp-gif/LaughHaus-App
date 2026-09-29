@@ -400,17 +400,22 @@ export class ApiClient {
 
   public async uploadVideoToCloudflare(
     fileUri: string,
+    onProgress?: (pct: number) => void,
   ): Promise<{ videoId: string; streamId: string }> {
     const token = await this.getAuthToken();
     if (!token) {
       throw new Error('You must be signed in to upload posts. Please log in.');
     }
 
+    onProgress?.(8);
+
     // 1. Get Direct Upload URL from backend (Cloudflare Stream)
     const directUpload = await this.getCloudflareUploadUrl(600);
     if (!directUpload?.uploadUrl) {
       throw new Error('Could not obtain Cloudflare Stream upload ticket.');
     }
+
+    onProgress?.(18);
 
     // 2. Prepare normalized local URI
     let uploadUri = fileUri;
@@ -436,33 +441,81 @@ export class ApiClient {
       }
     }
 
-    // 3. Upload directly to Cloudflare Stream uploadURL
-    const uploadResult = await FileSystem.uploadAsync(
-      directUpload.uploadUrl,
-      uploadUri,
-      {
-        httpMethod: 'POST',
-        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-        fieldName: 'file',
-        mimeType: 'video/mp4',
-      },
-    );
+    onProgress?.(25);
 
-    if (uploadResult.status >= 200 && uploadResult.status < 300) {
+    // 3. Fast direct upload to Cloudflare with real upload progress tracking
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', directUpload.uploadUrl);
+
+        if (xhr.upload) {
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable && event.total > 0) {
+              const uploadPct = Math.round((event.loaded / event.total) * 70); // scales 25% -> 95%
+              onProgress?.(Math.min(95, 25 + uploadPct));
+            }
+          };
+        }
+
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            onProgress?.(96);
+            resolve();
+          } else {
+            reject(new Error(`Cloudflare upload failed (${xhr.status}): ${xhr.responseText || ''}`));
+          }
+        };
+
+        xhr.onerror = () => reject(new Error('Network error uploading video directly to Cloudflare'));
+        xhr.ontimeout = () => reject(new Error('Upload to Cloudflare timed out'));
+        xhr.timeout = 180000;
+
+        const formData = new FormData();
+        formData.append('file', {
+          uri: uploadUri,
+          name: 'video.mp4',
+          type: 'video/mp4',
+        } as any);
+
+        xhr.send(formData);
+      });
+
       return {
         videoId: directUpload.videoId,
         streamId: directUpload.streamId,
       };
-    } else {
-      let errorMsg = `Cloudflare upload failed (${uploadResult.status})`;
-      try {
-        const parsed = JSON.parse(uploadResult.body);
-        if (parsed.errors?.[0]?.message) errorMsg = parsed.errors[0].message;
-        else if (parsed.message) errorMsg = parsed.message;
-      } catch {
-        if (uploadResult.body) errorMsg += `: ${uploadResult.body}`;
+    } catch (xhrErr) {
+      console.warn('XHR upload failed or fallback needed, using FileSystem.uploadAsync:', xhrErr);
+      // Fallback to FileSystem.uploadAsync
+      const uploadResult = await FileSystem.uploadAsync(
+        directUpload.uploadUrl,
+        uploadUri,
+        {
+          httpMethod: 'POST',
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: 'file',
+          mimeType: 'video/mp4',
+        },
+      );
+
+      if (uploadResult.status >= 200 && uploadResult.status < 300) {
+        onProgress?.(96);
+        return {
+          videoId: directUpload.videoId,
+          streamId: directUpload.streamId,
+        };
+      } else {
+        let errorMsg = `Cloudflare upload failed (${uploadResult.status})`;
+        try {
+          const parsed = JSON.parse(uploadResult.body);
+          if (parsed.errors?.[0]?.message) errorMsg = parsed.errors[0].message;
+          else if (parsed.message) errorMsg = parsed.message;
+        } catch {
+          if (uploadResult.body) errorMsg += `: ${uploadResult.body}`;
+        }
+        throw new Error(errorMsg);
       }
-      throw new Error(errorMsg);
     }
   }
 

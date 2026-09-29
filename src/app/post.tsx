@@ -116,6 +116,7 @@ export default function PostCreateScreen() {
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [uploadStatus, setUploadStatus] = useState('');
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({
     'Allow comments': true,
@@ -161,18 +162,24 @@ export default function PostCreateScreen() {
     }
 
     setUploading(true);
-    setProgress(15);
+    setProgress(10);
+    setUploadStatus('Preparing video...');
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-
-    // Active progress timer to animate smoothly while upload is sending
-    const progressTimer = setInterval(() => {
-      setProgress((prev) => (prev < 88 ? prev + 3 : prev < 95 ? prev + 1 : prev));
-    }, 280);
 
     try {
       if (media.kind === 'video') {
-        // 1. Upload video directly to Cloudflare Stream CDN (safe against container restarts)
-        const cfResult = await api.uploadVideoToCloudflare(media.src);
+        setUploadStatus('Uploading to Cloudflare CDN...');
+        // 1. Upload video directly to Cloudflare Stream CDN with real progress
+        const cfResult = await api.uploadVideoToCloudflare(media.src, (pct) => {
+          setProgress(pct);
+          if (pct >= 90) {
+            setUploadStatus('Finalizing video...');
+          }
+        });
+
+        setUploadStatus('Publishing post...');
+        setProgress(97);
+
         // 2. Publish video metadata (caption, edit filters, permissions)
         await api.publishVideo(cfResult.videoId, {
           caption,
@@ -184,6 +191,8 @@ export default function PostCreateScreen() {
         });
       } else {
         // Photos: upload directly to server
+        setUploadStatus('Uploading photo...');
+        setProgress(50);
         await api.uploadMediaFile(media.src, 'photo', {
           caption,
           destination: target,
@@ -194,18 +203,18 @@ export default function PostCreateScreen() {
         });
       }
 
-      clearInterval(progressTimer);
       setProgress(100);
+      setUploadStatus('Done!');
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setTimeout(() => {
         setUploading(false);
         toast(destinationMessages[target]);
         router.replace(target === 'story' ? '/(tabs)' : '/(tabs)/profile');
-      }, 500);
+      }, 400);
     } catch (err: any) {
-      clearInterval(progressTimer);
       setUploading(false);
       setProgress(0);
+      setUploadStatus('');
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       console.warn('Publish error:', err?.message || err);
       toast(err?.message || 'Failed to upload post. Please try again.');
@@ -391,7 +400,9 @@ export default function PostCreateScreen() {
                 <View style={styles.progressHeader}>
                   <UploadCloud size={16} color={colors.brand} />
                   <Text style={[styles.progressHeaderText, { color: colors.ink }]}>
-                    {progress >= 100 ? 'Posted. Nice one.' : `Uploading ${progress}%`}
+                    {progress >= 100
+                      ? 'Done! Nice one.'
+                      : `${uploadStatus || 'Uploading...'} (${progress}%)`}
                   </Text>
                 </View>
                 <View style={[styles.progressBarTrack, { backgroundColor: colors.surface2 }]}>

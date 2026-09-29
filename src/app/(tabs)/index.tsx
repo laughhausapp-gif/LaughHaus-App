@@ -21,7 +21,6 @@ import { FeedVideo } from '../../components/feed/FeedVideo';
 import { CommentsSheet } from '../../components/feed/CommentsSheet';
 import { ShareSheet, MoreSheet } from '../../components/feed/ActionSheets';
 import { Avatar } from '../../components/ui/Avatar';
-import { videos as seedVideos } from '../../data/videos';
 import { users, currentUser, registerUser } from '../../data/users';
 import { Video } from '../../types';
 import { useApp, formatBackendUser } from '../../contexts/AppContext';
@@ -85,7 +84,7 @@ export default function HomeScreen() {
   const [feedHeight, setFeedHeight] = useState(WINDOW_HEIGHT - 80);
 
   // Sheets state
-  const [activeVideo, setActiveVideo] = useState<Video>(seedVideos[0]);
+  const [activeVideo, setActiveVideo] = useState<Video | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -97,7 +96,7 @@ export default function HomeScreen() {
   const loadFeed = useCallback(async () => {
     try {
       const tabKey = activeTab === 'Following' ? 'following' : 'for_you';
-      const res = await api.getFeed(tabKey, 1, 15);
+      const res = await api.getFeed(tabKey, 1, 20);
       if (res?.data && res.data.length > 0) {
         res.data.forEach((v: any) => {
           if (v.user) {
@@ -108,16 +107,23 @@ export default function HomeScreen() {
           (v: any) =>
             v.playbackUrl &&
             !v.playbackUrl.endsWith('.txt') &&
-            !v.playbackUrl.includes('1790630133957')
+            !v.playbackUrl.includes('1790630133957') &&
+            v.id !== 'v1' &&
+            v.id !== 'v2' &&
+            v.id !== 'v3' &&
+            v.user?.username !== 'amarabell' &&
+            v.user?.username !== 'marcus_comedy'
         );
         const formatted = validData.map(formatBackendVideo);
         setLiveVideos(formatted);
         if (formatted[0]) {
           setActiveVideo(formatted[0]);
         }
+      } else {
+        setLiveVideos([]);
       }
     } catch {
-      // Graceful fallback to seedVideos
+      setLiveVideos([]);
     }
   }, [activeTab]);
 
@@ -131,9 +137,7 @@ export default function HomeScreen() {
     setRefreshing(false);
   };
 
-  const feedList = liveVideos.length > 0
-    ? liveVideos
-    : (activeTab === 'Following' ? seedVideos.slice(0, 3) : seedVideos);
+  const feedList = liveVideos;
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
@@ -213,6 +217,24 @@ export default function HomeScreen() {
             }}
           />
         )}
+        ListEmptyComponent={
+          !refreshing ? (
+            <View style={[styles.emptyContainer, { height: feedHeight }]}>
+              <Text style={styles.emptyTitle}>No videos yet</Text>
+              <Text style={styles.emptySubtitle}>
+                {activeTab === 'Following'
+                  ? 'Follow creators to see their videos here!'
+                  : 'Be the first to share a laugh on LaughHaus!'}
+              </Text>
+              <Pressable
+                onPress={() => guard(() => router.push('/camera' as any))}
+                style={styles.emptyBtn}
+              >
+                <Text style={styles.emptyBtnText}>Create Video</Text>
+              </Pressable>
+            </View>
+          ) : null
+        }
       />
 
       {/* Floating Header (Tabs + Search) */}
@@ -308,22 +330,26 @@ export default function HomeScreen() {
       </View>
 
       {/* Sheets */}
-      <CommentsSheet
-        open={commentsOpen}
-        onClose={() => setCommentsOpen(false)}
-        count={activeVideo.comments}
-        videoId={activeVideo?.id}
-      />
-      <ShareSheet
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        video={activeVideo}
-      />
-      <MoreSheet
-        open={moreOpen}
-        onClose={() => setMoreOpen(false)}
-        video={activeVideo}
-      />
+      {activeVideo && (
+        <>
+          <CommentsSheet
+            open={commentsOpen}
+            onClose={() => setCommentsOpen(false)}
+            count={activeVideo.comments}
+            videoId={activeVideo.id}
+          />
+          <ShareSheet
+            open={shareOpen}
+            onClose={() => setShareOpen(false)}
+            video={activeVideo}
+          />
+          <MoreSheet
+            open={moreOpen}
+            onClose={() => setMoreOpen(false)}
+            video={activeVideo}
+          />
+        </>
+      )}
     </View>
   );
 }
@@ -437,5 +463,35 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0, 0, 0, 0.6)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    gap: 12,
+  },
+  emptyTitle: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  emptySubtitle: {
+    color: '#999999',
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 8,
+  },
+  emptyBtn: {
+    backgroundColor: '#FF3045',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 24,
+  },
+  emptyBtnText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
   },
 });
