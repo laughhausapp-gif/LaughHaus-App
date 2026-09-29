@@ -35,10 +35,9 @@ function formatBackendVideo(v: any): Video {
     !rawPlayback ||
     rawPlayback.includes('gtv-videos-bucket') ||
     rawPlayback.endsWith('.txt') ||
-    rawPlayback.includes('1790630133957') ||
-    rawPlayback.includes('1790631571204')
+    rawPlayback.includes('/uploads/')
   ) {
-    rawPlayback = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+    rawPlayback = undefined;
   }
   const videoUri = rawPlayback ? api.resolveMediaUrl(rawPlayback) : undefined;
 
@@ -106,8 +105,8 @@ export default function HomeScreen() {
         const validData = res.data.filter(
           (v: any) =>
             v.playbackUrl &&
+            !v.playbackUrl.includes('/uploads/') &&
             !v.playbackUrl.endsWith('.txt') &&
-            !v.playbackUrl.includes('1790630133957') &&
             v.id !== 'v1' &&
             v.id !== 'v2' &&
             v.id !== 'v3' &&

@@ -38,6 +38,8 @@ export default function DiscoverScreen() {
         if (res?.data && res.data.length > 0) {
           const valid = res.data.filter(
             (v: any) =>
+              v.playbackUrl &&
+              !v.playbackUrl.includes('/uploads/') &&
               v.id !== 'v1' &&
               v.id !== 'v2' &&
               v.id !== 'v3' &&
