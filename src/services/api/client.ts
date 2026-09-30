@@ -144,6 +144,12 @@ export class ApiClient {
     });
   }
 
+  public async checkUsername(username: string): Promise<{ available: boolean; message: string }> {
+    return this.request<{ available: boolean; message: string }>(
+      `/auth/check-username?username=${encodeURIComponent(username.trim().toLowerCase().replace(/^@+/, ''))}`
+    );
+  }
+
   public async resetPassword(data: {
     email: string;
     code: string;

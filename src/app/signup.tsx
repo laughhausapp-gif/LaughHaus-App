@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,8 @@ import {
   Phone,
   User as UserIcon,
   AlertCircle,
+  Check,
+  XCircle,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
@@ -70,8 +72,52 @@ export default function SignUpScreen() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [usernameStatus, setUsernameStatus] = useState<'checking' | 'available' | 'taken' | null>(null);
+  const [usernameMessage, setUsernameMessage] = useState<string | null>(null);
 
   const timerRef = useRef<any>(null);
+  const checkTimerRef = useRef<any>(null);
+
+  useEffect(() => {
+    return () => {
+      if (checkTimerRef.current) clearTimeout(checkTimerRef.current);
+    };
+  }, []);
+
+  const checkUsernameAvailability = useCallback((raw: string) => {
+    if (checkTimerRef.current) {
+      clearTimeout(checkTimerRef.current);
+    }
+    const clean = raw.trim().toLowerCase().replace(/^@+/, '');
+    if (!clean || clean.length < 3) {
+      setUsernameStatus(null);
+      setUsernameMessage(null);
+      return;
+    }
+    if (!/^[a-z0-9_.]+$/.test(clean)) {
+      setUsernameStatus('taken');
+      setUsernameMessage('Only letters, numbers, underscores, and dots allowed');
+      return;
+    }
+
+    setUsernameStatus('checking');
+    setUsernameMessage(null);
+
+    checkTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await api.checkUsername(clean);
+        if (res.available) {
+          setUsernameStatus('available');
+          setUsernameMessage('Username is available');
+        } else {
+          setUsernameStatus('taken');
+          setUsernameMessage(res.message || 'Username is not available');
+        }
+      } catch {
+        setUsernameStatus(null);
+      }
+    }, 350);
+  }, []);
 
   useEffect(() => {
     if (resendCooldown > 0) {
@@ -90,7 +136,9 @@ export default function SignUpScreen() {
     if (!usernameTouched) {
       const cleanF = val.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
       const cleanL = lastName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      setUsername(cleanL ? `${cleanF}_${cleanL}` : cleanF);
+      const gen = cleanL ? `${cleanF}_${cleanL}` : cleanF;
+      setUsername(gen);
+      checkUsernameAvailability(gen);
     }
   };
 
@@ -100,7 +148,9 @@ export default function SignUpScreen() {
     if (!usernameTouched) {
       const cleanF = firstName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
       const cleanL = val.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      setUsername(cleanF ? `${cleanF}_${cleanL}` : cleanL);
+      const gen = cleanF ? `${cleanF}_${cleanL}` : cleanL;
+      setUsername(gen);
+      checkUsernameAvailability(gen);
     }
   };
 
@@ -122,6 +172,10 @@ export default function SignUpScreen() {
     }
     if (!/^[a-z0-9_.]+$/.test(cleanUsername)) {
       setError('Username can only contain letters, numbers, underscores, and dots.');
+      return;
+    }
+    if (usernameStatus === 'taken') {
+      setError(usernameMessage || 'This username is not available. Please choose another.');
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
@@ -316,7 +370,14 @@ export default function SignUpScreen() {
                     styles.inputField,
                     {
                       backgroundColor: colors.surface,
-                      borderColor: error && (!username.trim() || username.length < 3) ? colors.brand : colors.line,
+                      borderColor:
+                        usernameStatus === 'taken'
+                          ? colors.brand
+                          : usernameStatus === 'available'
+                          ? '#10B981'
+                          : error && (!username.trim() || username.length < 3)
+                          ? colors.brand
+                          : colors.line,
                     },
                   ]}
                 >
@@ -327,14 +388,46 @@ export default function SignUpScreen() {
                     value={username}
                     onChangeText={(val) => {
                       setUsernameTouched(true);
-                      setUsername(val.toLowerCase().replace(/[^a-z0-9_.]/g, ''));
+                      const clean = val.toLowerCase().replace(/[^a-z0-9_.]/g, '');
+                      setUsername(clean);
+                      checkUsernameAvailability(clean);
                       if (error) setError(null);
                     }}
                     autoCapitalize="none"
                     autoCorrect={false}
                     style={[styles.input, { color: colors.ink }]}
                   />
+                  {usernameStatus === 'checking' && (
+                    <ActivityIndicator size="small" color={colors.muted} />
+                  )}
+                  {usernameStatus === 'available' && (
+                    <Check size={18} color="#10B981" strokeWidth={2.5} />
+                  )}
+                  {usernameStatus === 'taken' && (
+                    <XCircle size={18} color={colors.brand} strokeWidth={2.2} />
+                  )}
                 </View>
+
+                {/* Inline Availability Status Message */}
+                {usernameStatus && usernameMessage ? (
+                  <View style={styles.usernameStatusRow}>
+                    <Text
+                      style={[
+                        styles.usernameStatusText,
+                        {
+                          color:
+                            usernameStatus === 'available'
+                              ? '#10B981'
+                              : usernameStatus === 'taken'
+                              ? colors.brand
+                              : colors.muted,
+                        },
+                      ]}
+                    >
+                      {usernameMessage}
+                    </Text>
+                  </View>
+                ) : null}
 
                 {/* Email Address */}
                 <View
@@ -678,6 +771,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     paddingLeft: 2,
     marginRight: -4,
+  },
+  usernameStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: -4,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  usernameStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   errorRow: {
     flexDirection: 'row',
