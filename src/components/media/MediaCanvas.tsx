@@ -23,6 +23,7 @@ interface MediaCanvasProps {
   muted?: boolean;
   paused?: boolean;
   trim?: [number, number];
+  onDurationChange?: (duration: number) => void;
   selectedText?: string | null;
   onSelectText?: (id: string | null) => void;
   onMoveText?: (id: string, x: number, y: number) => void;
@@ -35,15 +36,18 @@ function VideoLayer({
   muted = false,
   paused = false,
   trim,
+  onDurationChange,
 }: {
   src: string;
   fit: 'cover' | 'contain';
   muted?: boolean;
   paused?: boolean;
   trim?: [number, number];
+  onDurationChange?: (duration: number) => void;
 }) {
   const player = useVideoPlayer(src, (p) => {
     p.loop = true;
+    p.timeUpdateEventInterval = 0.25;
     p.muted = Boolean(muted);
     p.volume = muted ? 0 : 1;
     if (trim && trim[0] > 0) {
@@ -53,6 +57,21 @@ function VideoLayer({
       p.play();
     }
   });
+
+  React.useEffect(() => {
+    if (!player) return;
+    const sub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'readyToPlay' && player.duration > 0) {
+        onDurationChange?.(player.duration);
+      }
+    });
+    if (player.duration > 0) {
+      onDurationChange?.(player.duration);
+    }
+    return () => {
+      sub.remove();
+    };
+  }, [player, onDurationChange]);
 
   React.useEffect(() => {
     if (player) {
@@ -135,6 +154,7 @@ export function MediaCanvas({
   muted,
   paused,
   trim,
+  onDurationChange,
   selectedText,
   onSelectText,
   textScale = 1,
@@ -198,7 +218,7 @@ export function MediaCanvas({
         ]}
       >
         {isVideo && !isThumbnail ? (
-          <VideoLayer src={src} fit={fit} muted={Boolean(muted)} paused={paused} trim={trim} />
+          <VideoLayer src={src} fit={fit} muted={Boolean(muted)} paused={paused} trim={trim} onDurationChange={onDurationChange} />
         ) : isVideo && isThumbnail ? (
           <VideoLayer src={src} fit={fit} muted={true} paused={paused} trim={trim} />
         ) : isSplit ? (

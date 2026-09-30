@@ -8,6 +8,7 @@ import {
   Platform,
   StatusBar,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -25,6 +26,7 @@ import {
   Gauge,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import * as FileSystem from 'expo-file-system/legacy';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { MediaCanvas } from '../components/media/MediaCanvas';
@@ -56,6 +58,8 @@ export default function CameraScreen() {
   const [torch, setTorch] = useState(false);
   const cameraRef = useRef<CameraView>(null);
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
+  const [isCameraReady, setIsCameraReady] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const [liveFilter, setLiveFilter] = useState('Original');
   const [liveEffect, setLiveEffect] = useState<EffectId>('none');
@@ -81,6 +85,7 @@ export default function CameraScreen() {
     setClips([]);
     setElapsed(0);
     setRecording(false);
+    setIsProcessing(false);
     return () => {
       if (timerRef.current) {
         clearInterval(timerRef.current);
@@ -142,24 +147,61 @@ export default function CameraScreen() {
     } catch {}
   };
 
+  const copyToDocumentDirectory = async (sourceUri: string): Promise<string> => {
+    try {
+      if (!sourceUri) return sourceUri;
+      if (FileSystem.documentDirectory && sourceUri.startsWith(FileSystem.documentDirectory)) {
+        return sourceUri;
+      }
+      const safeDest = `${FileSystem.documentDirectory}camera_clip_${Date.now()}.mp4`;
+      await FileSystem.copyAsync({ from: sourceUri, to: safeDest });
+      const info = await FileSystem.getInfoAsync(safeDest);
+      if (info.exists && (info as any).size > 0) {
+        return safeDest;
+      }
+      return sourceUri;
+    } catch (err) {
+      console.warn('Could not copy clip to documentDirectory:', err);
+      return sourceUri;
+    }
+  };
+
   const toEditor = async () => {
+    if (isProcessing) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setIsProcessing(true);
+
     let targetUri = recordedUri;
 
-    if (recording) {
-      stopActiveRecording();
-      if (recordingPromiseRef.current) {
-        try {
-          const res = await recordingPromiseRef.current;
-          if (res?.uri) targetUri = res.uri;
-        } catch {}
+    try {
+      if (recording) {
+        stopActiveRecording();
+        if (recordingPromiseRef.current) {
+          try {
+            const res = await recordingPromiseRef.current;
+            if (res?.uri) {
+              targetUri = await copyToDocumentDirectory(res.uri);
+              setRecordedUri(targetUri);
+            }
+          } catch (e) {
+            console.warn('Error waiting for recording:', e);
+          }
+        }
+      } else if (targetUri) {
+        targetUri = await copyToDocumentDirectory(targetUri);
+        setRecordedUri(targetUri);
       }
+    } finally {
+      setIsProcessing(false);
     }
 
     if (!targetUri && clips.length === 0) {
       Alert.alert('No video recorded', 'Please record a clip or choose one from your gallery first.');
       return;
     }
+
+    const recordedDuration = elapsed > 0 ? elapsed : clips.reduce((a, b) => a + b, 0) || 15;
+
     router.push({
       pathname: '/editor',
       params: {
@@ -167,6 +209,7 @@ export default function CameraScreen() {
         kind: 'video',
         filter: liveFilter,
         effect: liveEffect,
+        duration: String(recordedDuration),
       },
     });
   };
@@ -187,6 +230,7 @@ export default function CameraScreen() {
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
+        const assetDuration = asset.duration ? Math.round(asset.duration) : 15;
         router.push({
           pathname: '/editor',
           params: {
@@ -194,6 +238,7 @@ export default function CameraScreen() {
             kind: asset.type === 'image' ? 'photo' : 'video',
             filter: liveFilter,
             effect: liveEffect,
+            duration: String(assetDuration),
           },
         });
       }
@@ -207,6 +252,10 @@ export default function CameraScreen() {
     if (recording) {
       stopActiveRecording();
     } else {
+      if (!isCameraReady) {
+        Alert.alert('Camera preparing', 'Please wait a moment for the camera to be ready.');
+        return;
+      }
       if (!micPermission?.granted) {
         const micRes = await requestMicPermission();
         if (!micRes.granted) {
@@ -237,9 +286,10 @@ export default function CameraScreen() {
           });
           recordingPromiseRef.current = promise;
           promise
-            .then((vid) => {
+            .then(async (vid) => {
               if (vid?.uri) {
-                setRecordedUri(vid.uri);
+                const safe = await copyToDocumentDirectory(vid.uri);
+                setRecordedUri(safe);
                 setClips((prev) => [...prev, elapsed || 1]);
               }
             })
@@ -343,6 +393,7 @@ export default function CameraScreen() {
             facing={facing}
             enableTorch={torch}
             mode="video"
+            onCameraReady={() => setIsCameraReady(true)}
           />
         ) : (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: '#111111', justifyContent: 'center', alignItems: 'center' }]}>
@@ -588,12 +639,17 @@ export default function CameraScreen() {
           {/* Next Button */}
           <Pressable
             onPress={toEditor}
+            disabled={isProcessing}
             style={styles.auxControl}
           >
             <View style={styles.nextCircle}>
-              <ImageIcon size={20} color="#ffffff" />
+              {isProcessing ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <ImageIcon size={20} color="#ffffff" />
+              )}
             </View>
-            <Text style={styles.auxLabel}>Next</Text>
+            <Text style={styles.auxLabel}>{isProcessing ? 'Saving...' : 'Next'}</Text>
           </Pressable>
         </View>
       </View>

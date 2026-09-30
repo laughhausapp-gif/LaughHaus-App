@@ -128,9 +128,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         if (cfResult) {
           // 2. Publish post metadata
           updateTask(task.id, {
-            progress: 96,
+            progress: 92,
             status: 'processing',
-            statusText: 'Publishing post...',
+            statusText: 'Processing video...',
           });
 
           await api.publishVideo(cfResult.videoId, {
@@ -143,6 +143,29 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             allowDuet: task.permissions['Allow Duet'],
             allowStitch: task.permissions['Allow Stitch'],
           });
+
+          // 3. Poll for Cloudflare encoding completion so the video is fully ready when feed refreshes
+          let isReady = false;
+          let attempts = 0;
+          const maxAttempts = 12; // 12 * 1.5s = ~18 seconds
+          while (!isReady && attempts < maxAttempts) {
+            attempts++;
+            if (cancelledIdsRef.current.has(task.id)) return;
+            await new Promise((r) => setTimeout(r, 1500));
+            try {
+              const statusRes = await api.checkVideoStatus(cfResult.videoId);
+              if (statusRes?.ready) {
+                isReady = true;
+                break;
+              }
+            } catch (pollErr) {
+              console.warn('Poll status error:', pollErr);
+            }
+            updateTask(task.id, {
+              progress: Math.min(99, 92 + attempts),
+              statusText: 'Processing video...',
+            });
+          }
         }
       } else {
         // Photo upload directly to backend

@@ -46,12 +46,18 @@ export function getVideo(id: string): Video {
 }
 
 export function formatBackendVideo(v: any): Video {
+  const isPhoto =
+    v.kind === 'photo' ||
+    (/\.(jpe?g|png|webp|heic|gif)($|\?)/i.test(v.playbackUrl || '') &&
+      !v.playbackUrl?.includes('cloudflarestream.com'));
+
   const posterUrl = api.resolveMediaUrl(
     v.poster || v.thumbnailUrl || v.playbackUrl || '',
   );
   let rawPlayback = v.playbackUrl;
   if (
     !rawPlayback ||
+    isPhoto ||
     rawPlayback.includes('gtv-videos-bucket') ||
     rawPlayback.endsWith('.txt')
   ) {
@@ -80,7 +86,7 @@ export function formatBackendVideo(v: any): Video {
     views: typeof v.views === 'number' ? String(v.views) : (v.views || String(v.viewsCount ?? '0')),
     isLiked: Boolean(v.isLiked),
     isSaved: Boolean(v.isBookmarked),
-    kind: v.kind || 'video',
+    kind: isPhoto ? 'photo' : (v.kind || 'video'),
     mediaEdit: v.mediaEdit || undefined,
   };
 

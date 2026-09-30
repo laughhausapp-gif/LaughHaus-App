@@ -15,8 +15,9 @@ import { Video } from '../../types';
 export default function VideoDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const initial = id ? getVideo(id) : null;
-  const [video, setVideo] = useState<Video | null>(initial?.videoUri ? initial : null);
-  const [loading, setLoading] = useState<boolean>(!initial?.videoUri);
+  const hasInitialMedia = Boolean(initial?.poster || initial?.videoUri);
+  const [video, setVideo] = useState<Video | null>(hasInitialMedia ? initial : null);
+  const [loading, setLoading] = useState<boolean>(!hasInitialMedia);
 
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(

@@ -306,6 +306,11 @@ export class ApiClient {
       } catch (dlErr) {
         console.warn('Failed downloading remote media, using original:', dlErr);
       }
+    } else if (
+      (FileSystem.documentDirectory && fileUri.startsWith(FileSystem.documentDirectory)) ||
+      (FileSystem.cacheDirectory && fileUri.startsWith(FileSystem.cacheDirectory))
+    ) {
+      uploadUri = fileUri;
     } else {
       try {
         await FileSystem.copyAsync({ from: fileUri, to: dest });
@@ -440,6 +445,11 @@ export class ApiClient {
       } catch (dlErr) {
         console.warn('Failed downloading remote media for upload, using original:', dlErr);
       }
+    } else if (
+      (FileSystem.documentDirectory && fileUri.startsWith(FileSystem.documentDirectory)) ||
+      (FileSystem.cacheDirectory && fileUri.startsWith(FileSystem.cacheDirectory))
+    ) {
+      uploadUri = fileUri;
     } else {
       try {
         await FileSystem.copyAsync({ from: fileUri, to: dest });
@@ -638,6 +648,12 @@ export class ApiClient {
     return this.request<{ success: boolean }>(
       `/messages/${encodeURIComponent(conversationId)}/read`,
       { method: 'POST' },
+    );
+  }
+
+  public async checkVideoStatus(videoId: string) {
+    return this.request<{ ready: boolean; status: string; video?: any }>(
+      `/videos/${encodeURIComponent(videoId)}/status`
     );
   }
 

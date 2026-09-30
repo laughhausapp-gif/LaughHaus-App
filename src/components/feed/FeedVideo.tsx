@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Dimensions,
   Animated,
+  ActivityIndicator,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -106,12 +107,17 @@ export function FeedVideo({
   const heartScale = useRef(new Animated.Value(0)).current;
   const lastTapRef = useRef<number>(0);
 
-  // Video source: use videoUri if present or local sample video
-  const videoSource = video.videoUri ? { uri: video.videoUri } : SampleVideoUri;
+  // Video source: use videoUri if present, or null if photo, or fallback SampleVideoUri
+  const isPhoto = video.kind === 'photo';
+  const videoSource = useMemo(
+    () => (isPhoto ? null : video.videoUri ? { uri: video.videoUri } : SampleVideoUri),
+    [isPhoto, video.videoUri]
+  );
 
   const navigation = useNavigation();
   const [isFocused, setIsFocused] = useState(true);
   const pathname = usePathname();
+  const [playerStatus, setPlayerStatus] = useState<string>('idle');
 
   useEffect(() => {
     const unsubFocus = navigation.addListener('focus', () => setIsFocused(true));
@@ -125,7 +131,7 @@ export function FeedVideo({
   // Active if in main feed tab OR dedicated video detail screen
   const isVideoDetail = pathname.startsWith('/video');
   const isFeedTabActive = pathname === '/' || pathname === '/(tabs)' || pathname === '' || pathname === '/(tabs)/' || isVideoDetail;
-  const shouldPlay = isActive && isFocused && isFeedTabActive && video.kind !== 'photo';
+  const shouldPlay = isActive && isFocused && isFeedTabActive && !isPhoto;
 
   // Expo Video Player
   const player = useVideoPlayer(videoSource, (p) => {
@@ -141,7 +147,29 @@ export function FeedVideo({
 
   useEffect(() => {
     if (!player) return;
-    if (video.kind === 'photo') {
+    const sub = player.addListener('statusChange', ({ status }) => {
+      setPlayerStatus(status);
+    });
+    setPlayerStatus(player.status);
+    return () => sub.remove();
+  }, [player]);
+
+  // Auto-retry if video stream had a temporary error (e.g., Cloudflare encoding)
+  useEffect(() => {
+    if (playerStatus === 'error' && videoSource && shouldPlay && player) {
+      const retryTimer = setTimeout(() => {
+        try {
+          player.replace(videoSource);
+          if (shouldPlay) player.play();
+        } catch {}
+      }, 3500);
+      return () => clearTimeout(retryTimer);
+    }
+  }, [playerStatus, videoSource, shouldPlay, player]);
+
+  useEffect(() => {
+    if (!player) return;
+    if (isPhoto) {
       player.pause();
       player.muted = true;
       player.volume = 0;
@@ -158,7 +186,7 @@ export function FeedVideo({
       player.volume = 0;
       setIsPlaying(false);
     }
-  }, [shouldPlay, player, video.kind]);
+  }, [shouldPlay, player, isPhoto]);
 
   useEffect(() => {
     return () => {
@@ -287,7 +315,7 @@ export function FeedVideo({
     <View style={[styles.container, itemHeight ? { height: itemHeight } : null]}>
       {/* Video / Poster Background */}
       <Pressable onPress={handlePressVideo} style={StyleSheet.absoluteFill}>
-        {video.kind === 'photo' ? (
+        {isPhoto ? (
           <Image
             source={resolveAsset(video.poster)}
             style={StyleSheet.absoluteFill}
@@ -295,18 +323,29 @@ export function FeedVideo({
           />
         ) : (
           <>
-            <VideoView
-              player={player}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              nativeControls={false}
-            />
-            {/* Fallback image if video not loaded */}
+            {playerStatus !== 'error' && (
+              <VideoView
+                player={player}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                nativeControls={false}
+              />
+            )}
+            {/* Fallback poster while loading, paused, or if stream error */}
             <Image
               source={resolveAsset(video.poster)}
-              style={[StyleSheet.absoluteFill, { opacity: isPlaying ? 0 : 0.5 }]}
+              style={[
+                StyleSheet.absoluteFill,
+                { opacity: isPlaying && playerStatus === 'readyToPlay' ? 0 : 1 },
+              ]}
               contentFit="cover"
             />
+            {playerStatus === 'error' && (
+              <View style={styles.processingBadge}>
+                <ActivityIndicator size="small" color="#ffffff" />
+                <Text style={styles.processingText}>Processing video · Ready soon</Text>
+              </View>
+            )}
           </>
         )}
 
@@ -319,7 +358,7 @@ export function FeedVideo({
         )}
 
         {/* Paused Icon Overlay */}
-        {video.kind !== 'photo' && !isPlaying && (
+        {!isPhoto && !isPlaying && playerStatus !== 'error' && (
           <View style={styles.pausedOverlay}>
             <View style={styles.playIconCircle}>
               <Play size={36} color="#ffffff" fill="#ffffff" style={{ marginLeft: 4 }} />
@@ -612,5 +651,25 @@ const styles = StyleSheet.create({
   progressBarFill: {
     height: '100%',
     backgroundColor: '#ffffff',
+  },
+  processingBadge: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '46%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    zIndex: 25,
+  },
+  processingText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
   },
 });
