@@ -20,6 +20,8 @@ export interface ActiveUploadTask {
   };
   caption: string;
   destination: Destination;
+  location?: string | null;
+  mentions?: string[];
   permissions: Record<string, boolean>;
   progress: number;
   status: 'uploading' | 'processing' | 'completed' | 'failed';
@@ -36,6 +38,8 @@ interface UploadContextValue {
     media: { src: string; kind: 'video' | 'photo'; edit?: any };
     caption: string;
     destination: Destination;
+    location?: string | null;
+    mentions?: string[];
     permissions: Record<string, boolean>;
   }) => string;
   retryUpload: (id?: string) => Promise<void>;
@@ -93,7 +97,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         });
 
         const tags = (task.caption.match(/#[a-zA-Z0-9_]+/g) || []).map((t) => t.substring(1));
-        const mentions = (task.caption.match(/@[a-zA-Z0-9_.]+/g) || []).map((m) => m.substring(1));
+        const explicitMentions = task.mentions || [];
+        const captionMentions = (task.caption.match(/@[a-zA-Z0-9_.]+/g) || []).map((m) => m.substring(1));
+        const combinedMentions = Array.from(new Set([...explicitMentions, ...captionMentions]));
+        const combinedMediaEdit = {
+          ...task.media.edit,
+          ...(task.location ? { location: task.location } : {}),
+        };
 
         let cfResult: { videoId: string; streamId: string } | null = null;
         try {
@@ -114,8 +124,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             caption: task.caption,
             destination: task.destination,
             tags,
-            mentions,
-            mediaEdit: task.media.edit,
+            mentions: combinedMentions,
+            mediaEdit: combinedMediaEdit,
             allowComments: task.permissions['Allow comments'],
             allowDuet: task.permissions['Allow Duet'],
             allowStitch: task.permissions['Allow Stitch'],
@@ -137,8 +147,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             caption: task.caption,
             destination: task.destination,
             tags,
-            mentions,
-            mediaEdit: task.media.edit,
+            mentions: combinedMentions,
+            mediaEdit: combinedMediaEdit,
             allowComments: task.permissions['Allow comments'],
             allowDuet: task.permissions['Allow Duet'],
             allowStitch: task.permissions['Allow Stitch'],
@@ -175,14 +185,20 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         });
 
         const tags = (task.caption.match(/#[a-zA-Z0-9_]+/g) || []).map((t) => t.substring(1));
-        const mentions = (task.caption.match(/@[a-zA-Z0-9_.]+/g) || []).map((m) => m.substring(1));
+        const explicitMentions = task.mentions || [];
+        const captionMentions = (task.caption.match(/@[a-zA-Z0-9_.]+/g) || []).map((m) => m.substring(1));
+        const combinedMentions = Array.from(new Set([...explicitMentions, ...captionMentions]));
+        const combinedMediaEdit = {
+          ...task.media.edit,
+          ...(task.location ? { location: task.location } : {}),
+        };
 
         await api.uploadMediaFile(task.media.src, 'photo', {
           caption: task.caption,
           destination: task.destination,
           tags,
-          mentions,
-          mediaEdit: task.media.edit,
+          mentions: combinedMentions,
+          mediaEdit: combinedMediaEdit,
           allowComments: task.permissions['Allow comments'],
           allowDuet: task.permissions['Allow Duet'],
           allowStitch: task.permissions['Allow Stitch'],
@@ -223,6 +239,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       media: { src: string; kind: 'video' | 'photo'; edit?: any };
       caption: string;
       destination: Destination;
+      location?: string | null;
+      mentions?: string[];
       permissions: Record<string, boolean>;
     }): string => {
       const taskId = `upload_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -231,6 +249,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         media: params.media,
         caption: params.caption,
         destination: params.destination,
+        location: params.location,
+        mentions: params.mentions,
         permissions: params.permissions,
         progress: 10,
         status: 'uploading',

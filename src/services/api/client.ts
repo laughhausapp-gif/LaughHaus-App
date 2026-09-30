@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
+import { Platform } from 'react-native';
 
 // Base API configuration (connected to live Railway production domain)
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://lh.laughhaus.me';
@@ -31,6 +32,20 @@ export interface DirectUploadResult {
   uploadUrl: string;
   streamId: string;
   videoId: string;
+}
+
+/**
+ * Normalizes a local file URI for Android Expo Go and native file system operations.
+ * In Expo Go on Android, ExperienceData paths with unencoded '@' are rejected with
+ * "Location '...' isn't readable." by ExponentFileSystem because the security
+ * whitelist stores URL-encoded paths (%40username).
+ */
+export function normalizeLocalMediaUri(uri: string): string {
+  if (!uri || !uri.startsWith('file://')) return uri;
+  if (Platform.OS === 'android' && uri.includes('/ExperienceData/@')) {
+    return uri.replace('/ExperienceData/@', '/ExperienceData/%40');
+  }
+  return uri;
 }
 
 export class ApiClient {
@@ -289,14 +304,16 @@ export class ApiClient {
     };
     if (extraData?.caption) parameters.caption = extraData.caption;
     if (extraData?.tags) parameters.tags = JSON.stringify(extraData.tags);
+    if (extraData?.mentions) parameters.mentions = JSON.stringify(extraData.mentions);
     if (extraData?.destination) parameters.destination = extraData.destination;
     if (extraData?.mediaEdit) parameters.mediaEdit = JSON.stringify(extraData.mediaEdit);
     if (extraData?.allowComments !== undefined) parameters.allowComments = String(extraData.allowComments);
     if (extraData?.allowDuet !== undefined) parameters.allowDuet = String(extraData.allowDuet);
     if (extraData?.allowStitch !== undefined) parameters.allowStitch = String(extraData.allowStitch);
 
-    // Normalize URI: copy to local cache directory to ensure ExponentFileSystem and native layers have guaranteed readable permissions
-    let uploadUri = fileUri;
+
+    // Normalize URI: ensure Android ExperienceData path uses %40 for ExponentFileSystem scoping
+    let uploadUri = normalizeLocalMediaUri(fileUri);
     const ext = kind === 'photo' ? 'jpg' : 'mp4';
     const dest = `${FileSystem.cacheDirectory}laughhaus_upload_${Date.now()}.${ext}`;
     if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
@@ -307,13 +324,15 @@ export class ApiClient {
         console.warn('Failed downloading remote media, using original:', dlErr);
       }
     } else if (
-      (FileSystem.documentDirectory && fileUri.startsWith(FileSystem.documentDirectory)) ||
-      (FileSystem.cacheDirectory && fileUri.startsWith(FileSystem.cacheDirectory))
+      uploadUri.includes('ExperienceData') ||
+      uploadUri.includes('host.exp.exponent') ||
+      (FileSystem.documentDirectory && uploadUri.startsWith(FileSystem.documentDirectory)) ||
+      (FileSystem.cacheDirectory && uploadUri.startsWith(FileSystem.cacheDirectory))
     ) {
-      uploadUri = fileUri;
+      // Already inside app's private files/cache directory - do not copyAsync
     } else {
       try {
-        await FileSystem.copyAsync({ from: fileUri, to: dest });
+        await FileSystem.copyAsync({ from: uploadUri, to: dest });
         const info = await FileSystem.getInfoAsync(dest);
         if (info.exists) {
           uploadUri = dest;
@@ -435,8 +454,8 @@ export class ApiClient {
 
     onProgress?.(18);
 
-    // 2. Prepare normalized local URI inside FileSystem.cacheDirectory (solves Android ExperienceData unreadable path error)
-    let uploadUri = fileUri;
+    // 2. Prepare normalized local URI (solves Android ExperienceData unreadable path error)
+    let uploadUri = normalizeLocalMediaUri(fileUri);
     const dest = `${FileSystem.cacheDirectory}laughhaus_stream_${Date.now()}.mp4`;
     if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
       try {
@@ -446,13 +465,15 @@ export class ApiClient {
         console.warn('Failed downloading remote media for upload, using original:', dlErr);
       }
     } else if (
-      (FileSystem.documentDirectory && fileUri.startsWith(FileSystem.documentDirectory)) ||
-      (FileSystem.cacheDirectory && fileUri.startsWith(FileSystem.cacheDirectory))
+      uploadUri.includes('ExperienceData') ||
+      uploadUri.includes('host.exp.exponent') ||
+      (FileSystem.documentDirectory && uploadUri.startsWith(FileSystem.documentDirectory)) ||
+      (FileSystem.cacheDirectory && uploadUri.startsWith(FileSystem.cacheDirectory))
     ) {
-      uploadUri = fileUri;
+      // Already inside app's private files/cache directory - do not copyAsync
     } else {
       try {
-        await FileSystem.copyAsync({ from: fileUri, to: dest });
+        await FileSystem.copyAsync({ from: uploadUri, to: dest });
         const info = await FileSystem.getInfoAsync(dest);
         if (info.exists) {
           uploadUri = dest;
@@ -556,6 +577,12 @@ export class ApiClient {
       await this.setStoredUser({ ...current, ...updated });
     }
     return updated;
+  }
+
+  public async searchUsers(query?: string) {
+    return this.request<any[]>('/users/search', {
+      params: query ? { q: query } : undefined,
+    });
   }
 
   public async getUserProfile(idOrUsername: string) {

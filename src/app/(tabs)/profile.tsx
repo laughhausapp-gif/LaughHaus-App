@@ -38,7 +38,7 @@ import { BottomSheet } from '../../components/ui/BottomSheet';
 import { resolveAsset } from '../../data/assets';
 import { formatBackendVideo, removeRegisteredVideo } from '../../data/videos';
 import { useTheme } from '../../contexts/ThemeContext';
-import { useApp } from '../../contexts/AppContext';
+import { useApp, formatBackendUser } from '../../contexts/AppContext';
 import { useUpload } from '../../contexts/UploadContext';
 import { api } from '../../services/api/client';
 
@@ -49,7 +49,7 @@ type ProfileTab = 'videos' | 'reposts' | 'likes' | 'saved';
 
 export default function ProfileScreen() {
   const { colors } = useTheme();
-  const { user, signedIn, toast } = useApp();
+  const { user, setUser, signedIn, toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
@@ -61,6 +61,17 @@ export default function ProfileScreen() {
   const [loadingVideos, setLoadingVideos] = useState(false);
 
   const handle = (user?.username || 'user').replace(/^@+/, '');
+
+  const refreshProfile = useCallback(() => {
+    if (!signedIn) return;
+    api.getMe()
+      .then((res) => {
+        if (res?.user) {
+          setUser(formatBackendUser(res.user));
+        }
+      })
+      .catch(() => {});
+  }, [signedIn, setUser]);
 
   const fetchUserVideos = useCallback(() => {
     if (!signedIn || !user?.id) return;
@@ -85,13 +96,15 @@ export default function ProfileScreen() {
     if (completedUploadsCount > lastCompletedRef.current) {
       lastCompletedRef.current = completedUploadsCount;
       fetchUserVideos();
+      refreshProfile();
     }
-  }, [completedUploadsCount, fetchUserVideos]);
+  }, [completedUploadsCount, fetchUserVideos, refreshProfile]);
 
   useFocusEffect(
     useCallback(() => {
       fetchUserVideos();
-    }, [fetchUserVideos])
+      refreshProfile();
+    }, [fetchUserVideos, refreshProfile])
   );
 
   const confirmDeleteVideo = (videoId: string) => {
@@ -320,7 +333,19 @@ export default function ProfileScreen() {
 
             <View style={styles.statCol}>
               <Text style={[styles.statValue, { color: colors.ink }]}>
-                {user.likes}
+                {user.likes && user.likes !== '0'
+                  ? user.likes
+                  : (() => {
+                      const totalVidLikes = userVideos.reduce(
+                        (sum, v) => sum + (Number(v.likesCount ?? v.likes ?? 0) || 0),
+                        0
+                      );
+                      return totalVidLikes > 0
+                        ? totalVidLikes >= 1000
+                          ? `${(totalVidLikes / 1000).toFixed(1)}K`
+                          : String(totalVidLikes)
+                        : '0';
+                    })()}
               </Text>
               <Text style={[styles.statLabel, { color: colors.muted }]}>
                 Likes

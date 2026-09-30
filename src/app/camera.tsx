@@ -150,19 +150,26 @@ export default function CameraScreen() {
   const copyToDocumentDirectory = async (sourceUri: string): Promise<string> => {
     try {
       if (!sourceUri) return sourceUri;
-      if (FileSystem.documentDirectory && sourceUri.startsWith(FileSystem.documentDirectory)) {
-        return sourceUri;
+      const normalizedSource =
+        Platform.OS === 'android' && sourceUri.includes('/ExperienceData/@')
+          ? sourceUri.replace('/ExperienceData/@', '/ExperienceData/%40')
+          : sourceUri;
+
+      if (FileSystem.documentDirectory && normalizedSource.startsWith(FileSystem.documentDirectory)) {
+        return normalizedSource;
       }
       const safeDest = `${FileSystem.documentDirectory}camera_clip_${Date.now()}.mp4`;
-      await FileSystem.copyAsync({ from: sourceUri, to: safeDest });
+      await FileSystem.copyAsync({ from: normalizedSource, to: safeDest });
       const info = await FileSystem.getInfoAsync(safeDest);
       if (info.exists && (info as any).size > 0) {
         return safeDest;
       }
-      return sourceUri;
+      return normalizedSource;
     } catch (err) {
       console.warn('Could not copy clip to documentDirectory:', err);
-      return sourceUri;
+      return Platform.OS === 'android' && sourceUri.includes('/ExperienceData/@')
+        ? sourceUri.replace('/ExperienceData/@', '/ExperienceData/%40')
+        : sourceUri;
     }
   };
 

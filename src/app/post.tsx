@@ -12,11 +12,13 @@ import {
   KeyboardAvoidingView,
   TouchableWithoutFeedback,
   Keyboard,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   AtSign,
+  Check,
   ChevronRight,
   CircleDashed,
   Globe,
@@ -24,12 +26,14 @@ import {
   Layers,
   LayoutGrid,
   MapPin,
+  Search,
   Settings,
   X,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { MediaCanvas } from '../components/media/MediaCanvas';
 import { BottomSheet } from '../components/ui/BottomSheet';
+import { Avatar } from '../components/ui/Avatar';
 import { defaultEdit } from '../data/mediaFilters';
 import { useApp } from '../contexts/AppContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -72,6 +76,23 @@ const permissionKeys = [
   'Allow Duet',
   'Allow Stitch',
 ] as const;
+
+const popularLocations = [
+  'Lisbon, Portugal',
+  'Lagos, Nigeria',
+  'London, United Kingdom',
+  'New York, NY',
+  'Los Angeles, CA',
+  'Paris, France',
+  'Berlin, Germany',
+  'Toronto, Canada',
+  'Tokyo, Japan',
+  'Accra, Ghana',
+  'Nairobi, Kenya',
+  'Dubai, UAE',
+  'Johannesburg, South Africa',
+  'Sydney, Australia',
+];
 
 export default function PostCreateScreen() {
   const { colors } = useTheme();
@@ -130,6 +151,49 @@ export default function PostCreateScreen() {
   const [chooserOpen, setChooserOpen] = useState(false);
   const [destination, setDestination] = useState<Destination>('feed');
 
+  // Tagging People State
+  const [taggedPeople, setTaggedPeople] = useState<string[]>([]);
+  const [tagModalOpen, setTagModalOpen] = useState(false);
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+
+  // Location State
+  const [location, setLocation] = useState<string | null>(null);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [locationSearchQuery, setLocationSearchQuery] = useState('');
+
+  // Fetch users when tag modal is open
+  useEffect(() => {
+    if (!tagModalOpen) return;
+    let isCurrent = true;
+    setLoadingUsers(true);
+    const timer = setTimeout(() => {
+      api.searchUsers(userSearchQuery)
+        .then((users) => {
+          if (isCurrent && Array.isArray(users)) {
+            setSearchResults(users);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (isCurrent) setLoadingUsers(false);
+        });
+    }, 250);
+
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [tagModalOpen, userSearchQuery]);
+
+  const toggleTagUser = (username: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setTaggedPeople((prev) =>
+      prev.includes(username) ? prev.filter((u) => u !== username) : [...prev, username]
+    );
+  };
+
   useEffect(() => {
     const showSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
@@ -170,6 +234,8 @@ export default function PostCreateScreen() {
       media,
       caption,
       destination: target,
+      location,
+      mentions: taggedPeople,
       permissions,
     });
 
@@ -286,29 +352,83 @@ export default function PostCreateScreen() {
                 <Text style={[styles.quickTagText, { color: colors.ink }]}>Hashtags</Text>
               </Pressable>
               <Pressable
-                onPress={() =>
-                  setCaption((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@`)
-                }
+                onPress={() => setTagModalOpen(true)}
                 style={styles.quickTagBtn}
               >
                 <AtSign size={16} color={colors.brand} />
-                <Text style={[styles.quickTagText, { color: colors.ink }]}>Tag people</Text>
+                <Text style={[styles.quickTagText, { color: colors.ink }]}>
+                  Tag people {taggedPeople.length > 0 ? `(${taggedPeople.length})` : ''}
+                </Text>
               </Pressable>
             </View>
+
+            {/* Tagged People Chips */}
+            {taggedPeople.length > 0 && (
+              <View style={styles.taggedChipsContainer}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.taggedChipsRow}
+                >
+                  {taggedPeople.map((uname) => (
+                    <View
+                      key={uname}
+                      style={[styles.taggedChip, { backgroundColor: colors.surface2 }]}
+                    >
+                      <Text style={[styles.taggedChipText, { color: colors.ink }]}>@{uname}</Text>
+                      <Pressable
+                        onPress={() => toggleTagUser(uname)}
+                        hitSlop={8}
+                        style={styles.taggedChipRemove}
+                      >
+                        <X size={13} color={colors.muted} />
+                      </Pressable>
+                    </View>
+                  ))}
+                  <Pressable
+                    onPress={() => setTagModalOpen(true)}
+                    style={[styles.addMoreTagBtn, { borderColor: colors.line }]}
+                  >
+                    <Text style={[styles.addMoreTagText, { color: colors.brand }]}>+ Add more</Text>
+                  </Pressable>
+                </ScrollView>
+              </View>
+            )}
 
             {/* Meta Row Settings */}
             <View style={styles.settingsSection}>
               <Pressable
-                onPress={() => toast('Location set to Lisbon')}
+                onPress={() => setLocationModalOpen(true)}
                 style={[styles.settingRow, { borderBottomColor: colors.line }]}
               >
                 <View style={styles.settingRowLeft}>
-                  <MapPin size={20} color={colors.muted} />
-                  <Text style={[styles.settingRowLabel, { color: colors.ink }]}>Add location</Text>
+                  <MapPin size={20} color={location ? colors.brand : colors.muted} />
+                  <Text style={[styles.settingRowLabel, { color: colors.ink }]}>
+                    {location ? 'Location' : 'Add location'}
+                  </Text>
                 </View>
                 <View style={styles.settingRowRight}>
-                  <Text style={[styles.settingRowValue, { color: colors.muted }]}>Lisbon</Text>
-                  <ChevronRight size={18} color={colors.muted} />
+                  {location ? (
+                    <View style={styles.selectedLocationBox}>
+                      <Text style={[styles.settingRowValueActive, { color: colors.ink }]} numberOfLines={1}>
+                        {location}
+                      </Text>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          setLocation(null);
+                        }}
+                        hitSlop={10}
+                      >
+                        <X size={16} color={colors.muted} />
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <>
+                      <Text style={[styles.settingRowValue, { color: colors.muted }]}>None</Text>
+                      <ChevronRight size={18} color={colors.muted} />
+                    </>
+                  )}
                 </View>
               </Pressable>
 
@@ -450,6 +570,185 @@ export default function PostCreateScreen() {
           </Pressable>
         </View>
       </BottomSheet>
+
+      {/* Tag People BottomSheet */}
+      <BottomSheet
+        open={tagModalOpen}
+        onClose={() => setTagModalOpen(false)}
+        title="Tag people"
+        subtitle="Search creators or friends to mention"
+      >
+        <View style={{ paddingBottom: 16 }}>
+          <View style={[styles.modalSearchBox, { backgroundColor: colors.surface2 }]}>
+            <Search size={16} color={colors.muted} />
+            <TextInput
+              placeholder="Search users by name or username..."
+              placeholderTextColor={colors.muted}
+              value={userSearchQuery}
+              onChangeText={setUserSearchQuery}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={[styles.modalSearchInput, { color: colors.ink }]}
+            />
+            {userSearchQuery.length > 0 && (
+              <Pressable onPress={() => setUserSearchQuery('')} hitSlop={8}>
+                <X size={16} color={colors.muted} />
+              </Pressable>
+            )}
+          </View>
+
+          <ScrollView style={styles.sheetList} keyboardShouldPersistTaps="handled">
+            {loadingUsers ? (
+              <ActivityIndicator style={{ paddingVertical: 24 }} color={colors.brand} />
+            ) : searchResults.length === 0 ? (
+              <Text style={[styles.emptySheetText, { color: colors.muted }]}>
+                {userSearchQuery ? 'No users found matching your search' : 'No suggestions available'}
+              </Text>
+            ) : (
+              searchResults.map((u) => {
+                const isTagged = taggedPeople.includes(u.username);
+                return (
+                  <Pressable
+                    key={u.id || u.username}
+                    onPress={() => toggleTagUser(u.username)}
+                    style={[styles.sheetUserRow, { borderBottomColor: colors.line }]}
+                  >
+                    <View style={styles.sheetUserInfo}>
+                      <Avatar src={u.avatar} size={38} />
+                      <View style={styles.sheetUserText}>
+                        <Text style={[styles.sheetUserName, { color: colors.ink }]} numberOfLines={1}>
+                          {u.displayName || u.username}
+                        </Text>
+                        <Text style={[styles.sheetUserHandle, { color: colors.muted }]} numberOfLines={1}>
+                          @{u.username}
+                        </Text>
+                      </View>
+                    </View>
+                    <View
+                      style={[
+                        styles.sheetCheckCircle,
+                        isTagged
+                          ? { backgroundColor: colors.brand }
+                          : { borderWidth: 1.5, borderColor: colors.line },
+                      ]}
+                    >
+                      {isTagged && <Check size={14} color="#ffffff" />}
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+          </ScrollView>
+
+          <Pressable
+            onPress={() => setTagModalOpen(false)}
+            style={[styles.sheetDoneBtn, { backgroundColor: colors.brand }]}
+          >
+            <Text style={styles.sheetDoneBtnText}>
+              Done {taggedPeople.length > 0 ? `(${taggedPeople.length} tagged)` : ''}
+            </Text>
+          </Pressable>
+        </View>
+      </BottomSheet>
+
+      {/* Add Location BottomSheet */}
+      <BottomSheet
+        open={locationModalOpen}
+        onClose={() => setLocationModalOpen(false)}
+        title="Add location"
+        subtitle="Select a location or type your own"
+      >
+        <View style={{ paddingBottom: 16 }}>
+          <View style={[styles.modalSearchBox, { backgroundColor: colors.surface2 }]}>
+            <Search size={16} color={colors.muted} />
+            <TextInput
+              placeholder="Search or enter city, venue, place..."
+              placeholderTextColor={colors.muted}
+              value={locationSearchQuery}
+              onChangeText={setLocationSearchQuery}
+              autoCapitalize="words"
+              style={[styles.modalSearchInput, { color: colors.ink }]}
+            />
+            {locationSearchQuery.length > 0 && (
+              <Pressable onPress={() => setLocationSearchQuery('')} hitSlop={8}>
+                <X size={16} color={colors.muted} />
+              </Pressable>
+            )}
+          </View>
+
+          <ScrollView style={styles.sheetList} keyboardShouldPersistTaps="handled">
+            {locationSearchQuery.trim().length > 0 &&
+              !popularLocations.some(
+                (loc) => loc.toLowerCase() === locationSearchQuery.trim().toLowerCase()
+              ) && (
+                <Pressable
+                  onPress={() => {
+                    setLocation(locationSearchQuery.trim());
+                    setLocationSearchQuery('');
+                    setLocationModalOpen(false);
+                  }}
+                  style={[styles.sheetLocationRow, { borderBottomColor: colors.line }]}
+                >
+                  <View style={styles.sheetLocationLeft}>
+                    <MapPin size={18} color={colors.brand} />
+                    <Text style={[styles.sheetLocationText, { color: colors.brand, fontWeight: '700' }]}>
+                      Use "{locationSearchQuery.trim()}"
+                    </Text>
+                  </View>
+                </Pressable>
+              )}
+
+            {popularLocations
+              .filter((loc) =>
+                loc.toLowerCase().includes(locationSearchQuery.trim().toLowerCase())
+              )
+              .map((loc) => {
+                const isSelected = location === loc;
+                return (
+                  <Pressable
+                    key={loc}
+                    onPress={() => {
+                      setLocation(isSelected ? null : loc);
+                      setLocationSearchQuery('');
+                      setLocationModalOpen(false);
+                    }}
+                    style={[styles.sheetLocationRow, { borderBottomColor: colors.line }]}
+                  >
+                    <View style={styles.sheetLocationLeft}>
+                      <MapPin size={18} color={isSelected ? colors.brand : colors.muted} />
+                      <Text
+                        style={[
+                          styles.sheetLocationText,
+                          { color: isSelected ? colors.brand : colors.ink },
+                        ]}
+                      >
+                        {loc}
+                      </Text>
+                    </View>
+                    {isSelected && <Check size={16} color={colors.brand} />}
+                  </Pressable>
+                );
+              })}
+          </ScrollView>
+
+          {location && (
+            <Pressable
+              onPress={() => {
+                setLocation(null);
+                setLocationModalOpen(false);
+              }}
+              style={[
+                styles.sheetDoneBtn,
+                { backgroundColor: colors.surface2, marginTop: 8 },
+              ]}
+            >
+              <Text style={[styles.sheetDoneBtnText, { color: colors.muted }]}>
+                Clear location
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -549,6 +848,41 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  taggedChipsContainer: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+  },
+  taggedChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  taggedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 16,
+    gap: 6,
+  },
+  taggedChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  taggedChipRemove: {
+    padding: 2,
+  },
+  addMoreTagBtn: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 16,
+  },
+  addMoreTagText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   settingsSection: {
     paddingHorizontal: 16,
     marginTop: 8,
@@ -576,6 +910,16 @@ const styles = StyleSheet.create({
   },
   settingRowValue: {
     fontSize: 13,
+  },
+  settingRowValueActive: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  selectedLocationBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: 200,
   },
   badgePill: {
     paddingHorizontal: 10,
@@ -697,6 +1041,92 @@ const styles = StyleSheet.create({
   confirmPublishBtnText: {
     color: '#ffffff',
     fontSize: 15,
+    fontWeight: '700',
+  },
+  modalSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: Platform.OS === 'ios' ? 10 : 6,
+    borderRadius: 12,
+  },
+  modalSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    padding: 0,
+  },
+  sheetList: {
+    maxHeight: 280,
+    paddingHorizontal: 16,
+  },
+  sheetUserRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetUserInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  sheetUserText: {
+    flex: 1,
+  },
+  sheetUserName: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  sheetUserHandle: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  sheetCheckCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetLocationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetLocationLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  sheetLocationText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  emptySheetText: {
+    textAlign: 'center',
+    paddingVertical: 24,
+    fontSize: 13,
+  },
+  sheetDoneBtn: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 8,
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetDoneBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
     fontWeight: '700',
   },
 });
