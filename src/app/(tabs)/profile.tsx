@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,10 +10,11 @@ import {
   Platform,
   StatusBar,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   Grid,
   Repeat2,
@@ -34,6 +35,7 @@ import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { resolveAsset } from '../../data/assets';
+import { formatBackendVideo, removeRegisteredVideo } from '../../data/videos';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
 import { api } from '../../services/api/client';
@@ -58,18 +60,75 @@ export default function ProfileScreen() {
 
   const handle = (user?.username || 'user').replace(/^@+/, '');
 
-  useEffect(() => {
+  const fetchUserVideos = useCallback(() => {
     if (!signedIn || !user?.id) return;
     setLoadingVideos(true);
     api.getUserVideos(user.id)
       .then((data) => {
         if (Array.isArray(data)) {
+          data.forEach((v) => {
+            formatBackendVideo(v);
+          });
           setUserVideos(data);
         }
       })
       .catch(() => {})
       .finally(() => setLoadingVideos(false));
-  }, [signedIn, user?.id]);
+  }, [signedIn, user]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchUserVideos();
+    }, [fetchUserVideos])
+  );
+
+  const confirmDeleteVideo = (videoId: string) => {
+    Alert.alert(
+      'Delete Video',
+      'Are you sure you want to permanently delete this video? This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await api.deleteVideo(videoId);
+              removeRegisteredVideo(videoId);
+              setUserVideos((prev) => prev.filter((v) => v.id !== videoId));
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+              toast('Video deleted successfully');
+            } catch (err: any) {
+              Alert.alert('Delete Failed', err.message || 'Could not delete video');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleVideoLongPress = (v: any) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Alert.alert(
+      'Manage Video',
+      'What would you like to do with this video?',
+      [
+        {
+          text: 'Watch Video',
+          onPress: () => {
+            formatBackendVideo(v);
+            router.push(`/video/${v.id}` as any);
+          },
+        },
+        {
+          text: 'Delete Video',
+          style: 'destructive',
+          onPress: () => confirmDeleteVideo(v.id),
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ]
+    );
+  };
 
   const myVideos =
     profileTab === 'videos'
@@ -464,11 +523,15 @@ export default function ProfileScreen() {
             {myVideos.map((video) => (
               <Pressable
                 key={video.id}
-                onPress={() => router.push(`/video/${video.id}` as any)}
+                onPress={() => {
+                  formatBackendVideo(video);
+                  router.push(`/video/${video.id}` as any);
+                }}
+                onLongPress={() => handleVideoLongPress(video)}
                 style={styles.gridCard}
               >
                 <Image
-                  source={resolveAsset(video.poster)}
+                  source={resolveAsset(video.poster || video.thumbnailUrl)}
                   style={styles.gridImage}
                   contentFit="cover"
                 />

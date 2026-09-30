@@ -23,47 +23,9 @@ import { ShareSheet, MoreSheet } from '../../components/feed/ActionSheets';
 import { Avatar } from '../../components/ui/Avatar';
 import { users, currentUser, registerUser } from '../../data/users';
 import { Video } from '../../types';
+import { formatBackendVideo } from '../../data/videos';
 import { useApp, formatBackendUser } from '../../contexts/AppContext';
 import { api } from '../../services/api/client';
-
-function formatBackendVideo(v: any): Video {
-  const posterUrl = api.resolveMediaUrl(
-    v.poster || v.thumbnailUrl || 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
-  );
-  let rawPlayback = v.playbackUrl;
-  if (
-    !rawPlayback ||
-    rawPlayback.includes('gtv-videos-bucket') ||
-    rawPlayback.endsWith('.txt') ||
-    rawPlayback.includes('/uploads/')
-  ) {
-    rawPlayback = undefined;
-  }
-  const videoUri = rawPlayback ? api.resolveMediaUrl(rawPlayback) : undefined;
-
-  return {
-    id: v.id,
-    poster: posterUrl,
-    videoUri: videoUri,
-    userId: v.userId,
-    caption: v.caption || '',
-    hashtags: v.tags || [],
-    sound: v.sound || 'Original Audio',
-    soundId: 's1',
-    duration: '0:30',
-    durationSeconds: 30,
-    likes: v.likes || '0',
-    comments: v.comments || '0',
-    reposts: v.shares || '0',
-    saves: '0',
-    category: 'Comedy',
-    views: v.views || '0',
-    isLiked: Boolean(v.isLiked),
-    isSaved: Boolean(v.isBookmarked),
-    kind: v.kind || 'video',
-    mediaEdit: v.mediaEdit || undefined,
-  };
-}
 
 const { height: WINDOW_HEIGHT } = Dimensions.get('window');
 
@@ -346,6 +308,10 @@ export default function HomeScreen() {
             open={moreOpen}
             onClose={() => setMoreOpen(false)}
             video={activeVideo}
+            onDelete={(deletedId) => {
+              setLiveVideos((prev) => prev.filter((v) => v.id !== deletedId));
+              setMoreOpen(false);
+            }}
           />
         </>
       )}

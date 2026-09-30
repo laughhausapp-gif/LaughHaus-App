@@ -1,4 +1,5 @@
 import { Video, Comment } from '../types';
+import { api } from '../services/api/client';
 
 export const posters = {
   friends: "/05663051-3761-4467-9fbe-b26dc325f331.jpg",
@@ -15,6 +16,12 @@ const dynamicVideos = new Map<string, Video>();
 export function registerVideo(v: Video) {
   if (v && v.id) {
     dynamicVideos.set(v.id, v);
+  }
+}
+
+export function removeRegisteredVideo(id: string) {
+  if (id) {
+    dynamicVideos.delete(id);
   }
 }
 
@@ -36,6 +43,52 @@ export function getVideo(id: string): Video {
     views: '0',
     category: 'Comedy',
   };
+}
+
+export function formatBackendVideo(v: any): Video {
+  const posterUrl = api.resolveMediaUrl(
+    v.poster || v.thumbnailUrl || 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
+  );
+  let rawPlayback = v.playbackUrl;
+  if (
+    !rawPlayback ||
+    rawPlayback.includes('gtv-videos-bucket') ||
+    rawPlayback.endsWith('.txt') ||
+    rawPlayback.includes('/uploads/')
+  ) {
+    rawPlayback = undefined;
+  }
+  const videoUri = rawPlayback ? api.resolveMediaUrl(rawPlayback) : undefined;
+
+  const formatted: Video = {
+    id: v.id,
+    poster: posterUrl,
+    videoUri: videoUri,
+    userId: v.userId || v.user?.id || '',
+    caption: v.caption || '',
+    hashtags: v.tags || [],
+    sound: v.sound || v.soundTitle || 'Original Audio',
+    soundId: 's1',
+    duration: typeof v.duration === 'number'
+      ? `${Math.floor(v.duration / 60)}:${String(Math.floor(v.duration % 60)).padStart(2, '0')}`
+      : (v.duration || '0:30'),
+    durationSeconds: typeof v.duration === 'number' ? v.duration : 30,
+    likes: typeof v.likes === 'number' ? String(v.likes) : (v.likes || String(v.likesCount ?? '0')),
+    comments: typeof v.comments === 'number' ? String(v.comments) : (v.comments || String(v.commentsCount ?? '0')),
+    reposts: typeof v.shares === 'number' ? String(v.shares) : (v.shares || String(v.sharesCount ?? '0')),
+    saves: '0',
+    category: 'Comedy',
+    views: typeof v.views === 'number' ? String(v.views) : (v.views || String(v.viewsCount ?? '0')),
+    isLiked: Boolean(v.isLiked),
+    isSaved: Boolean(v.isBookmarked),
+    kind: v.kind || 'video',
+    mediaEdit: v.mediaEdit || undefined,
+  };
+
+  if (formatted.id) {
+    registerVideo(formatted);
+  }
+  return formatted;
 }
 
 export const comments: Comment[] = [];

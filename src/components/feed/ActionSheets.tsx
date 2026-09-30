@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import {
   Link,
-  Share2,
   Repeat2,
   Bookmark,
   Download,
@@ -17,12 +16,15 @@ import {
   Flag,
   UserX,
   VolumeX,
+  Trash2,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { BottomSheet } from '../ui/BottomSheet';
 import { Avatar } from '../ui/Avatar';
 import { users } from '../../data/users';
 import { Video } from '../../types';
+import { removeRegisteredVideo } from '../../data/videos';
+import { api } from '../../services/api/client';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
 
@@ -140,11 +142,16 @@ interface MoreSheetProps {
   open: boolean;
   onClose: () => void;
   video?: Video;
+  onDelete?: (videoId: string) => void;
 }
 
-export function MoreSheet({ open, onClose, video }: MoreSheetProps) {
+export function MoreSheet({ open, onClose, video, onDelete }: MoreSheetProps) {
   const { colors } = useTheme();
-  const { toast } = useApp();
+  const { toast, user } = useApp();
+
+  const isOwner = Boolean(
+    user?.id && video?.userId && (user.id === video.userId || user.username === video.userId)
+  );
 
   const handleAction = (message: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -152,40 +159,92 @@ export function MoreSheet({ open, onClose, video }: MoreSheetProps) {
     toast(message);
   };
 
+  const handleDelete = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Alert.alert(
+      'Delete Video',
+      'Are you sure you want to permanently delete this video? This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            if (!video?.id) return;
+            try {
+              onClose();
+              await api.deleteVideo(video.id);
+              removeRegisteredVideo(video.id);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+              toast('Video deleted successfully');
+              onDelete?.(video.id);
+            } catch (err: any) {
+              Alert.alert('Delete Failed', err.message || 'Could not delete video');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <BottomSheet open={open} onClose={onClose} title="Options">
       <View style={{ paddingVertical: 12, paddingHorizontal: 16, gap: 12 }}>
-        <Pressable
-          onPress={() => handleAction('We will show fewer videos like this')}
-          style={[styles.moreRow, { borderBottomColor: colors.line }]}
-        >
-          <EyeOff size={20} color={colors.ink} />
-          <Text style={[styles.moreText, { color: colors.ink }]}>Not interested</Text>
-        </Pressable>
+        {isOwner ? (
+          <>
+            <Pressable
+              onPress={handleDelete}
+              style={[styles.moreRow, { borderBottomColor: colors.line }]}
+            >
+              <Trash2 size={20} color={colors.brand} />
+              <Text style={[styles.moreText, { color: colors.brand, fontWeight: '700' }]}>
+                Delete video
+              </Text>
+            </Pressable>
 
-        <Pressable
-          onPress={() => handleAction('Thank you for reporting this video')}
-          style={[styles.moreRow, { borderBottomColor: colors.line }]}
-        >
-          <Flag size={20} color={colors.brand} />
-          <Text style={[styles.moreText, { color: colors.brand }]}>Report video</Text>
-        </Pressable>
+            <Pressable
+              onPress={() => handleAction('Saving video to camera roll...')}
+              style={[styles.moreRow, { borderBottomColor: 'transparent' }]}
+            >
+              <Download size={20} color={colors.ink} />
+              <Text style={[styles.moreText, { color: colors.ink }]}>Download video</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Pressable
+              onPress={() => handleAction('We will show fewer videos like this')}
+              style={[styles.moreRow, { borderBottomColor: colors.line }]}
+            >
+              <EyeOff size={20} color={colors.ink} />
+              <Text style={[styles.moreText, { color: colors.ink }]}>Not interested</Text>
+            </Pressable>
 
-        <Pressable
-          onPress={() => handleAction('User muted')}
-          style={[styles.moreRow, { borderBottomColor: colors.line }]}
-        >
-          <VolumeX size={20} color={colors.ink} />
-          <Text style={[styles.moreText, { color: colors.ink }]}>Mute audio</Text>
-        </Pressable>
+            <Pressable
+              onPress={() => handleAction('Thank you for reporting this video')}
+              style={[styles.moreRow, { borderBottomColor: colors.line }]}
+            >
+              <Flag size={20} color={colors.brand} />
+              <Text style={[styles.moreText, { color: colors.brand }]}>Report video</Text>
+            </Pressable>
 
-        <Pressable
-          onPress={() => handleAction('Account blocked')}
-          style={[styles.moreRow, { borderBottomColor: 'transparent' }]}
-        >
-          <UserX size={20} color={colors.brand} />
-          <Text style={[styles.moreText, { color: colors.brand }]}>Block user</Text>
-        </Pressable>
+            <Pressable
+              onPress={() => handleAction('User muted')}
+              style={[styles.moreRow, { borderBottomColor: colors.line }]}
+            >
+              <VolumeX size={20} color={colors.ink} />
+              <Text style={[styles.moreText, { color: colors.ink }]}>Mute audio</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => handleAction('Account blocked')}
+              style={[styles.moreRow, { borderBottomColor: 'transparent' }]}
+            >
+              <UserX size={20} color={colors.brand} />
+              <Text style={[styles.moreText, { color: colors.brand }]}>Block user</Text>
+            </Pressable>
+          </>
+        )}
       </View>
     </BottomSheet>
   );

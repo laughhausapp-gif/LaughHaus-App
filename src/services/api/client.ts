@@ -541,6 +541,16 @@ export class ApiClient {
     return this.request<any[]>(`/users/${userId}/videos`);
   }
 
+  public async getVideoById(id: string) {
+    return this.request<any>(`/videos/${id}`);
+  }
+
+  public async deleteVideo(id: string) {
+    return this.request<{ deleted: boolean }>(`/videos/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
   public async publishVideo(
     videoId: string,
     data: {

@@ -122,8 +122,9 @@ export function FeedVideo({
     };
   }, [navigation]);
 
-  // The feed tab is only considered foreground active if pathname is home/root tab
-  const isFeedTabActive = pathname === '/' || pathname === '/(tabs)' || pathname === '' || pathname === '/(tabs)/';
+  // Active if in main feed tab OR dedicated video detail screen
+  const isVideoDetail = pathname.startsWith('/video');
+  const isFeedTabActive = pathname === '/' || pathname === '/(tabs)' || pathname === '' || pathname === '/(tabs)/' || isVideoDetail;
   const shouldPlay = isActive && isFocused && isFeedTabActive && video.kind !== 'photo';
 
   // Expo Video Player
