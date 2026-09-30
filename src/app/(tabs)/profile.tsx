@@ -61,22 +61,44 @@ export default function ProfileScreen() {
   const [loadingVideos, setLoadingVideos] = useState(false);
 
   const handle = (user?.username || 'user').replace(/^@+/, '');
+  const currentUserId = user?.id;
+  const userRef = useRef(user);
+  userRef.current = user;
 
   const refreshProfile = useCallback(() => {
     if (!signedIn) return;
     api.getMe()
       .then((res) => {
         if (res?.user) {
-          setUser(formatBackendUser(res.user));
+          const formatted = formatBackendUser(res.user);
+          const current = userRef.current;
+          if (
+            current &&
+            current.id === formatted.id &&
+            current.likes === formatted.likes &&
+            current.followers === formatted.followers &&
+            current.following === formatted.following &&
+            current.avatar === formatted.avatar &&
+            current.name === formatted.name &&
+            current.bio === formatted.bio &&
+            current.website === formatted.website &&
+            current.username === formatted.username
+          ) {
+            return;
+          }
+          setUser(formatted);
         }
       })
       .catch(() => {});
   }, [signedIn, setUser]);
 
   const fetchUserVideos = useCallback(() => {
-    if (!signedIn || !user?.id) return;
-    setLoadingVideos(true);
-    api.getUserVideos(user.id)
+    if (!signedIn || !currentUserId) return;
+    setUserVideos((prev) => {
+      if (prev.length === 0) setLoadingVideos(true);
+      return prev;
+    });
+    api.getUserVideos(currentUserId)
       .then((data) => {
         if (Array.isArray(data)) {
           data.forEach((v) => {
@@ -87,7 +109,7 @@ export default function ProfileScreen() {
       })
       .catch(() => {})
       .finally(() => setLoadingVideos(false));
-  }, [signedIn, user]);
+  }, [signedIn, currentUserId]);
 
   const { completedUploadsCount } = useUpload();
   const lastCompletedRef = useRef(completedUploadsCount);
