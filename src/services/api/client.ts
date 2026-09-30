@@ -267,6 +267,7 @@ export class ApiClient {
     extraData?: {
       caption?: string;
       tags?: string[];
+      mentions?: string[];
       destination?: string;
       mediaEdit?: any;
       allowComments?: boolean;

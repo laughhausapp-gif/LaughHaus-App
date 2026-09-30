@@ -2,9 +2,11 @@ import React from 'react';
 import { View, Text, StyleSheet, Platform, StatusBar } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../contexts/AppContext';
+import { useUpload } from '../../contexts/UploadContext';
 
 export function ToastBanner() {
   const { toastMessage } = useApp();
+  const { activeTask } = useUpload();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
@@ -14,7 +16,13 @@ export function ToastBanner() {
   if (!toastMessage) return null;
 
   return (
-    <View pointerEvents="none" style={[styles.container, { top: topPadding + 12 }]}>
+    <View
+      pointerEvents="none"
+      style={[
+        styles.container,
+        { top: topPadding + (activeTask ? 78 : 12) },
+      ]}
+    >
       <View style={styles.pill}>
         <Text style={styles.text}>{toastMessage}</Text>
       </View>

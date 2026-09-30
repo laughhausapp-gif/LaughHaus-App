@@ -25,6 +25,7 @@ import { users, currentUser, registerUser } from '../../data/users';
 import { Video } from '../../types';
 import { formatBackendVideo } from '../../data/videos';
 import { useApp, formatBackendUser } from '../../contexts/AppContext';
+import { useUpload } from '../../contexts/UploadContext';
 import { api } from '../../services/api/client';
 
 const { height: WINDOW_HEIGHT } = Dimensions.get('window');
@@ -88,9 +89,19 @@ export default function HomeScreen() {
     }
   }, [activeTab]);
 
+  const { completedUploadsCount } = useUpload();
+  const lastCompletedRef = useRef(completedUploadsCount);
+
   React.useEffect(() => {
     loadFeed();
   }, [loadFeed]);
+
+  React.useEffect(() => {
+    if (completedUploadsCount > lastCompletedRef.current) {
+      lastCompletedRef.current = completedUploadsCount;
+      loadFeed();
+    }
+  }, [completedUploadsCount, loadFeed]);
 
   const onRefresh = async () => {
     setRefreshing(true);

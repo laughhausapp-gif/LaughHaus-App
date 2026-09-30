@@ -25,7 +25,6 @@ import {
   LayoutGrid,
   MapPin,
   Settings,
-  UploadCloud,
   X,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -34,6 +33,7 @@ import { BottomSheet } from '../components/ui/BottomSheet';
 import { defaultEdit } from '../data/mediaFilters';
 import { useApp } from '../contexts/AppContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { useUpload } from '../contexts/UploadContext';
 import { EditedMedia, EffectId } from '../types/media';
 import { api } from '../services/api/client';
 
@@ -65,12 +65,6 @@ const destinations: {
   },
 ];
 
-const destinationMessages: Record<Destination, string> = {
-  feed: 'Posted to your feed',
-  story: 'Shared to your story',
-  both: 'Posted to your feed and story',
-};
-
 const permissionKeys = [
   'Allow comments',
   'Allow reposts',
@@ -82,6 +76,7 @@ const permissionKeys = [
 export default function PostCreateScreen() {
   const { colors } = useTheme();
   const { toast } = useApp();
+  const { startUpload } = useUpload();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
@@ -114,9 +109,6 @@ export default function PostCreateScreen() {
   };
 
   const [caption, setCaption] = useState('');
-  const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [uploadStatus, setUploadStatus] = useState('');
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({
     'Allow comments': true,
@@ -161,64 +153,19 @@ export default function PostCreateScreen() {
       return;
     }
 
-    setUploading(true);
-    setProgress(10);
-    setUploadStatus('Preparing video...');
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    toast(media.kind === 'video' ? 'Uploading video in background...' : 'Uploading post in background...');
 
-    try {
-      if (media.kind === 'video') {
-        setUploadStatus('Uploading to Cloudflare CDN...');
-        // 1. Upload video directly to Cloudflare Stream CDN with real progress
-        const cfResult = await api.uploadVideoToCloudflare(media.src, (pct) => {
-          setProgress(pct);
-          if (pct >= 90) {
-            setUploadStatus('Finalizing video...');
-          }
-        });
+    // Launch background upload task
+    startUpload({
+      media,
+      caption,
+      destination: target,
+      permissions,
+    });
 
-        setUploadStatus('Publishing post...');
-        setProgress(97);
-
-        // 2. Publish video metadata (caption, edit filters, permissions)
-        await api.publishVideo(cfResult.videoId, {
-          caption,
-          destination: target,
-          mediaEdit: media.edit,
-          allowComments: permissions['Allow comments'],
-          allowDuet: permissions['Allow Duet'],
-          allowStitch: permissions['Allow Stitch'],
-        });
-      } else {
-        // Photos: upload directly to server
-        setUploadStatus('Uploading photo...');
-        setProgress(50);
-        await api.uploadMediaFile(media.src, 'photo', {
-          caption,
-          destination: target,
-          mediaEdit: media.edit,
-          allowComments: permissions['Allow comments'],
-          allowDuet: permissions['Allow Duet'],
-          allowStitch: permissions['Allow Stitch'],
-        });
-      }
-
-      setProgress(100);
-      setUploadStatus('Done!');
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      setTimeout(() => {
-        setUploading(false);
-        toast(destinationMessages[target]);
-        router.replace(target === 'story' ? '/(tabs)' : '/(tabs)/profile');
-      }, 400);
-    } catch (err: any) {
-      setUploading(false);
-      setProgress(0);
-      setUploadStatus('');
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-      console.warn('Publish error:', err?.message || err);
-      toast(err?.message || 'Failed to upload post. Please try again.');
-    }
+    // Immediately return the user to the app feed!
+    router.replace(target === 'story' ? '/(tabs)' : '/(tabs)');
   };
 
   const togglePermission = (key: string) => {
@@ -254,7 +201,7 @@ export default function PostCreateScreen() {
             </Pressable>
           ) : (
             <Pressable
-              disabled={uploading || !media.src}
+              disabled={!media.src}
               onPress={() => {
                 Keyboard.dismiss();
                 setChooserOpen(true);
@@ -262,7 +209,7 @@ export default function PostCreateScreen() {
               style={[
                 styles.headerPostBtn,
                 { backgroundColor: colors.brand },
-                (uploading || !media.src) && { opacity: 0.5 },
+                !media.src && { opacity: 0.5 },
               ]}
             >
               <Text style={styles.headerPostBtnText}>Post</Text>
@@ -394,32 +341,9 @@ export default function PostCreateScreen() {
               ))}
             </View>
 
-            {/* Upload Progress Bar if active */}
-            {uploading && (
-              <View style={styles.uploadProgressBox}>
-                <View style={styles.progressHeader}>
-                  <UploadCloud size={16} color={colors.brand} />
-                  <Text style={[styles.progressHeaderText, { color: colors.ink }]}>
-                    {progress >= 100
-                      ? 'Done! Nice one.'
-                      : `${uploadStatus || 'Uploading...'} (${progress}%)`}
-                  </Text>
-                </View>
-                <View style={[styles.progressBarTrack, { backgroundColor: colors.surface2 }]}>
-                  <View
-                    style={[
-                      styles.progressBarFill,
-                      { width: `${progress}%`, backgroundColor: colors.brand },
-                    ]}
-                  />
-                </View>
-              </View>
-            )}
-
             {/* Action Buttons */}
             <View style={styles.actionButtonsRow}>
               <Pressable
-                disabled={uploading}
                 onPress={() => {
                   toast('Saved to drafts');
                   router.push('/studio' as any);
@@ -427,14 +351,13 @@ export default function PostCreateScreen() {
                 style={[
                   styles.draftBtn,
                   { backgroundColor: colors.surface },
-                  uploading && { opacity: 0.5 },
                 ]}
               >
                 <Text style={[styles.draftBtnText, { color: colors.ink }]}>Save Draft</Text>
               </Pressable>
 
               <Pressable
-                disabled={uploading || !media.src}
+                disabled={!media.src}
                 onPress={() => {
                   Keyboard.dismiss();
                   setChooserOpen(true);
@@ -442,7 +365,7 @@ export default function PostCreateScreen() {
                 style={[
                   styles.postBtn,
                   { backgroundColor: colors.brand },
-                  (uploading || !media.src) && { opacity: 0.5 },
+                  !media.src && { opacity: 0.5 },
                 ]}
               >
                 <Text style={styles.postBtnText}>Post</Text>

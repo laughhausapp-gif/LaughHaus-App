@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -38,6 +38,7 @@ import { resolveAsset } from '../../data/assets';
 import { formatBackendVideo, removeRegisteredVideo } from '../../data/videos';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
+import { useUpload } from '../../contexts/UploadContext';
 import { api } from '../../services/api/client';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -75,6 +76,16 @@ export default function ProfileScreen() {
       .catch(() => {})
       .finally(() => setLoadingVideos(false));
   }, [signedIn, user]);
+
+  const { completedUploadsCount } = useUpload();
+  const lastCompletedRef = useRef(completedUploadsCount);
+
+  useEffect(() => {
+    if (completedUploadsCount > lastCompletedRef.current) {
+      lastCompletedRef.current = completedUploadsCount;
+      fetchUserVideos();
+    }
+  }, [completedUploadsCount, fetchUserVideos]);
 
   useFocusEffect(
     useCallback(() => {
