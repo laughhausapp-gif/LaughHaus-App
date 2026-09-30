@@ -640,6 +640,14 @@ export class ApiClient {
       { method: 'POST' },
     );
   }
+
+  public async getStories() {
+    return this.request<any[]>('/stories');
+  }
+
+  public async getUserStories(userId: string) {
+    return this.request<any[]>(`/stories/${encodeURIComponent(userId)}`);
+  }
 }
 
 export const api = new ApiClient();

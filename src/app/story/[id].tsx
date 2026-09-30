@@ -1,17 +1,18 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   Pressable,
   StyleSheet,
   TextInput,
-  Dimensions,
   Animated,
   StatusBar,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { useLocalSearchParams, router } from 'expo-router';
 import { X, Heart, Send } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -20,13 +21,55 @@ import { getUser } from '../../data/users';
 import { videos } from '../../data/videos';
 import { resolveAsset } from '../../data/assets';
 import { useApp } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const STORY_DURATION = 5000;
+const DEFAULT_PHOTO_DURATION = 5000;
+
+function StoryVideoLayer({
+  src,
+  isPaused,
+  onFinished,
+}: {
+  src: string;
+  isPaused: boolean;
+  onFinished: () => void;
+}) {
+  const resolved = api.resolveMediaUrl(src);
+  const player = useVideoPlayer(resolved, (p) => {
+    p.loop = false;
+    p.play();
+  });
+
+  useEffect(() => {
+    if (!player) return;
+    if (isPaused) {
+      player.pause();
+    } else {
+      player.play();
+    }
+  }, [player, isPaused]);
+
+  useEffect(() => {
+    if (!player) return;
+    const sub = player.addListener('playToEnd', () => {
+      onFinished();
+    });
+    return () => sub.remove();
+  }, [player, onFinished]);
+
+  return (
+    <VideoView
+      player={player}
+      style={StyleSheet.absoluteFill}
+      contentFit="cover"
+      nativeControls={false}
+    />
+  );
+}
 
 export default function StoryViewerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const user = getUser(id ?? 'u1');
+  const fallbackUser = getUser(id ?? 'u1');
   const { toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -34,36 +77,87 @@ export default function StoryViewerScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
 
+  const [targetUser, setTargetUser] = useState<any>(fallbackUser);
+  const [stories, setStories] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [storyIndex, setStoryIndex] = useState(0);
   const [replyText, setReplyText] = useState('');
   const [isPaused, setIsPaused] = useState(false);
 
-  const stories = videos.slice(0, 3);
-  const currentStory = stories[storyIndex] ?? stories[0];
-
   const progressAnim = useRef(new Animated.Value(0)).current;
 
-  const handleNext = () => {
+  // Load user profile and live stories
+  useEffect(() => {
+    if (!id) return;
+    let isMounted = true;
+
+    // 1. Fetch user profile
+    api.getUserProfile(id)
+      .then((p: any) => {
+        if (p && isMounted) {
+          setTargetUser(p);
+        }
+      })
+      .catch(() => {});
+
+    // 2. Fetch user's active stories
+    api.getUserStories(id)
+      .then((list: any[]) => {
+        if (isMounted) {
+          if (Array.isArray(list) && list.length > 0) {
+            setStories(list);
+          } else {
+            // Fallback to sample stories
+            setStories(videos.slice(0, 3));
+          }
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          setStories(videos.slice(0, 3));
+        }
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [id]);
+
+  const currentStory = stories[storyIndex] ?? stories[0];
+
+  const handleNext = useCallback(() => {
     if (storyIndex < stories.length - 1) {
       setStoryIndex((prev) => prev + 1);
     } else {
       router.back();
     }
-  };
+  }, [storyIndex, stories.length]);
 
-  const handlePrev = () => {
+  const handlePrev = useCallback(() => {
     if (storyIndex > 0) {
       setStoryIndex((prev) => prev - 1);
     }
-  };
+  }, [storyIndex]);
+
+  const isVideoStory = Boolean(
+    currentStory &&
+      (currentStory.kind === 'video' ||
+        (currentStory.playbackUrl &&
+          (currentStory.playbackUrl.endsWith('.mp4') ||
+            currentStory.playbackUrl.includes('.m3u8') ||
+            currentStory.playbackUrl.includes('cloudflarestream'))))
+  );
 
   useEffect(() => {
     progressAnim.setValue(0);
-    if (isPaused) return;
+    if (isPaused || isVideoStory) return;
 
     const anim = Animated.timing(progressAnim, {
       toValue: 1,
-      duration: STORY_DURATION,
+      duration: DEFAULT_PHOTO_DURATION,
       useNativeDriver: false,
     });
 
@@ -74,30 +168,64 @@ export default function StoryViewerScreen() {
     });
 
     return () => anim.stop();
-  }, [storyIndex, isPaused]);
+  }, [storyIndex, isPaused, isVideoStory, handleNext, progressAnim]);
 
-  const handleSendReply = () => {
-    if (!replyText.trim()) return;
+  const handleSendReply = async () => {
+    const trimmed = replyText.trim();
+    if (!trimmed) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    toast(`Reply sent to @${user.username}`);
+    const recipientId = targetUser?.id || id;
+    if (recipientId) {
+      api.sendMessage({
+        receiverId: recipientId,
+        text: `Replying to your story: "${trimmed}"`,
+      }).catch(() => {});
+    }
+    toast(`Reply sent to @${targetUser?.username || 'user'}`);
     setReplyText('');
   };
 
-  const handleSendHeart = () => {
+  const handleSendHeart = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    toast(`Reacted to @${user.username}'s story`);
+    const recipientId = targetUser?.id || id;
+    if (recipientId) {
+      api.sendMessage({
+        receiverId: recipientId,
+        text: '❤️',
+      }).catch(() => {});
+    }
+    toast(`Reacted to @${targetUser?.username || 'user'}'s story`);
   };
+
+  if (loading && stories.length === 0) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color="#ffffff" />
+      </View>
+    );
+  }
+
+  const mediaUri = currentStory?.playbackUrl || currentStory?.thumbnailUrl || currentStory?.poster || '';
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
 
       {/* Story Media Background */}
-      <Image
-        source={resolveAsset(currentStory.poster)}
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-      />
+      {isVideoStory && mediaUri ? (
+        <StoryVideoLayer
+          key={currentStory.id || storyIndex}
+          src={mediaUri}
+          isPaused={isPaused}
+          onFinished={handleNext}
+        />
+      ) : (
+        <Image
+          source={resolveAsset(mediaUri)}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+      )}
 
       {/* Tap Handlers */}
       <Pressable
@@ -118,14 +246,18 @@ export default function StoryViewerScreen() {
             let widthInterpolation: any = '0%';
             if (idx < storyIndex) widthInterpolation = '100%';
             else if (idx === storyIndex) {
-              widthInterpolation = progressAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: ['0%', '100%'],
-              });
+              if (isVideoStory) {
+                widthInterpolation = '100%';
+              } else {
+                widthInterpolation = progressAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ['0%', '100%'],
+                });
+              }
             }
 
             return (
-              <View key={s.id} style={styles.barTrack}>
+              <View key={s.id || idx} style={styles.barTrack}>
                 <Animated.View style={[styles.barFill, { width: widthInterpolation }]} />
               </View>
             );
@@ -134,10 +266,12 @@ export default function StoryViewerScreen() {
 
         {/* User Info Header */}
         <View style={styles.userInfoRow}>
-          <Avatar src={user.avatar} size={36} ring="story" />
+          <Avatar src={targetUser?.avatar} size={36} ring="story" />
           <View style={{ flex: 1 }}>
-            <Text style={styles.userName}>{user.name}</Text>
-            <Text style={styles.userTime}>3h ago</Text>
+            <Text style={styles.userName}>{targetUser?.name || targetUser?.username}</Text>
+            <Text style={styles.userTime}>
+              {currentStory?.caption ? currentStory.caption : 'Story'}
+            </Text>
           </View>
           <Pressable onPress={() => router.back()} style={styles.closeBtn} hitSlop={12}>
             <X size={24} color="#ffffff" />
@@ -147,7 +281,7 @@ export default function StoryViewerScreen() {
         {/* Bottom Reply Bar */}
         <View style={styles.bottomBar}>
           <TextInput
-            placeholder={`Reply to ${user.username}...`}
+            placeholder={`Reply to ${targetUser?.username || 'story'}...`}
             placeholderTextColor="rgba(255, 255, 255, 0.7)"
             value={replyText}
             onChangeText={setReplyText}

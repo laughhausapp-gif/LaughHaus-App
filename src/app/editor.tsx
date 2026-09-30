@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import {
   Crop,
   Gauge,
@@ -128,6 +128,16 @@ export default function EditorScreen() {
   const [voice, setVoice] = useState<'idle' | 'recording' | 'done'>('idle');
   const [sound, setSound] = useState<string | null>(null);
   const [volume, setVolume] = useState({ original: 80, sound: 60 });
+  const [isPaused, setIsPaused] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsPaused(false);
+      return () => {
+        setIsPaused(true);
+      };
+    }, [])
+  );
 
   const clip = clips.length > 0 ? clips[Math.min(selected, clips.length - 1)] : null;
   const range = clip ? (trim[clip.id] ?? [0, clip.seconds]) : [0, 0];
@@ -152,17 +162,21 @@ export default function EditorScreen() {
   };
 
   const next = () => {
+    setIsPaused(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (clips.length === 0 || !clips[0]?.src) {
       toast('Please select a video or photo first');
       return;
     }
-    const firstSrc = clips[0].src;
+    const firstClip = clips[0];
+    const firstSrc = firstClip.src;
     const isPhoto =
       params.kind === 'photo' ||
       /\.(jpe?g|png|webp|heic|gif)(\?|$)/i.test(firstSrc) ||
       firstSrc.includes('images.unsplash.com') ||
       firstSrc.startsWith('data:image/');
+
+    const clipTrim = trim[firstClip.id];
 
     router.push({
       pathname: '/post',
@@ -171,6 +185,7 @@ export default function EditorScreen() {
         kind: isPhoto ? 'photo' : 'video',
         filter: api.edit.filter,
         effect: api.edit.effect,
+        trim: clipTrim ? JSON.stringify(clipTrim) : undefined,
       },
     });
   };
@@ -254,6 +269,8 @@ export default function EditorScreen() {
               edit={api.edit}
               style={styles.canvas}
               editable={tool === 'Text'}
+              trim={trim[clip.id]}
+              paused={isPaused}
               selectedText={api.selectedText}
               onSelectText={api.setSelectedText}
               onMoveText={(id, x, y) => api.updateText(id, { x, y })}
@@ -386,48 +403,63 @@ export default function EditorScreen() {
               </View>
               <View style={styles.trimButtonsRow}>
                 <Pressable
-                  onPress={() =>
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                     setTrim({
                       ...trim,
-                      [clip.id]: [Math.max(0, range[0] - 2), range[1]],
-                    })
-                  }
+                      [clip.id]: [Math.max(0, range[0] - 1), range[1]],
+                    });
+                  }}
                   style={styles.trimPill}
                 >
-                  <Text style={styles.trimPillText}>-2s Start</Text>
+                  <Text style={styles.trimPillText}>-1s Start</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() =>
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                     setTrim({
                       ...trim,
-                      [clip.id]: [Math.min(range[1] - 1, range[0] + 2), range[1]],
-                    })
-                  }
+                      [clip.id]: [Math.min(range[1] - 1, range[0] + 1), range[1]],
+                    });
+                  }}
                   style={styles.trimPill}
                 >
-                  <Text style={styles.trimPillText}>+2s Start</Text>
+                  <Text style={styles.trimPillText}>+1s Start</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() =>
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                     setTrim({
                       ...trim,
-                      [clip.id]: [range[0], Math.max(range[0] + 1, range[1] - 2)],
-                    })
-                  }
+                      [clip.id]: [range[0], Math.max(range[0] + 1, range[1] - 1)],
+                    });
+                  }}
                   style={styles.trimPill}
                 >
-                  <Text style={styles.trimPillText}>-2s End</Text>
+                  <Text style={styles.trimPillText}>-1s End</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() =>
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                     setTrim({
                       ...trim,
-                      [clip.id]: [range[0], Math.min(clip.seconds, range[1] + 2)],
-                    })
-                  }
+                      [clip.id]: [range[0], range[1] + 1],
+                    });
+                  }}
                   style={styles.trimPill}
                 >
-                  <Text style={styles.trimPillText}>+2s End</Text>
+                  <Text style={styles.trimPillText}>+1s End</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    const newTrim = { ...trim };
+                    delete newTrim[clip.id];
+                    setTrim(newTrim);
+                  }}
+                  style={[styles.trimPill, { backgroundColor: '#333333' }]}
+                >
+                  <Text style={styles.trimPillText}>Reset</Text>
                 </Pressable>
               </View>
             </View>

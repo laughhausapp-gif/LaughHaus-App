@@ -1,3 +1,5 @@
+import { api } from '../services/api/client';
+
 export const PrototypeAssets: Record<string, any> = {
   '/02f910e9-309d-4f3a-be82-2f0413ff470f.jpg': require('../../assets/prototype/02f910e9-309d-4f3a-be82-2f0413ff470f.jpg'),
   '/05663051-3761-4467-9fbe-b26dc325f331.jpg': require('../../assets/prototype/05663051-3761-4467-9fbe-b26dc325f331.jpg'),
@@ -21,12 +23,17 @@ export const PrototypeAssets: Record<string, any> = {
 export const SampleVideoUri = require('../../assets/prototype/LaughHaus%20is%20a%20place%20for%20everyone%20to%20have%20fun.mp4');
 
 export function resolveAsset(path: string | undefined): any {
-  if (!path) return PrototypeAssets['/LaughHaus_Fun.png'];
+  if (!path) return undefined;
   if (PrototypeAssets[path]) return PrototypeAssets[path];
   const normalized = path.startsWith('/') ? path : `/${path}`;
   if (PrototypeAssets[normalized]) return PrototypeAssets[normalized];
-  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('file://')) {
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('file://') ||
+    path.startsWith('content://')
+  ) {
     return { uri: path };
   }
-  return PrototypeAssets['/LaughHaus_Fun.png'];
+  return { uri: api.resolveMediaUrl(path) };
 }

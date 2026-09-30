@@ -235,10 +235,10 @@ export default function ChatScreen() {
         </Pressable>
 
         <View style={styles.headerActions}>
-          <Pressable onPress={() => toast('Audio calling...')} style={styles.actionBtn}>
+          <Pressable onPress={() => toast('Coming soon')} style={styles.actionBtn}>
             <Phone size={20} color={colors.ink} />
           </Pressable>
-          <Pressable onPress={() => toast('Starting video call...')} style={styles.actionBtn}>
+          <Pressable onPress={() => toast('Coming soon')} style={styles.actionBtn}>
             <VideoIcon size={20} color={colors.ink} />
           </Pressable>
         </View>

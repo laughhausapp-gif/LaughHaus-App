@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -50,7 +50,7 @@ export default function CameraScreen() {
   );
 
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const [, requestMicPermission] = useMicrophonePermissions();
+  const [micPermission, requestMicPermission] = useMicrophonePermissions();
 
   const [facing, setFacing] = useState<'back' | 'front'>('back');
   const [torch, setTorch] = useState(false);
@@ -64,6 +64,42 @@ export default function CameraScreen() {
   const [clips, setClips] = useState<number[]>([]);
   const [elapsed, setElapsed] = useState(0);
   const [toolsOn, setToolsOn] = useState<Record<string, boolean>>({});
+
+  const timerRef = useRef<any>(null);
+  const recordingPromiseRef = useRef<Promise<any> | null>(null);
+
+  useEffect(() => {
+    // Request microphone access if not yet granted
+    if (!micPermission?.granted && micPermission?.canAskAgain) {
+      requestMicPermission().catch(() => {});
+    }
+  }, [micPermission, requestMicPermission]);
+
+  useEffect(() => {
+    // Fresh state on camera screen mount
+    setRecordedUri(null);
+    setClips([]);
+    setElapsed(0);
+    setRecording(false);
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
+
+  const getDurationSeconds = (d: string) => {
+    switch (d) {
+      case '15s': return 15;
+      case '30s': return 30;
+      case '60s': return 60;
+      case '3m': return 180;
+      case '5m': return 300;
+      case '10m': return 600;
+      default: return 60;
+    }
+  };
 
   const isMirror = liveEffect === 'mirror';
 
@@ -95,16 +131,39 @@ export default function CameraScreen() {
       filterOverlayColor = null;
   }
 
-  const toEditor = () => {
+  const stopActiveRecording = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setRecording(false);
+    try {
+      cameraRef.current?.stopRecording();
+    } catch {}
+  };
+
+  const toEditor = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    if (!recordedUri && clips.length === 0) {
+    let targetUri = recordedUri;
+
+    if (recording) {
+      stopActiveRecording();
+      if (recordingPromiseRef.current) {
+        try {
+          const res = await recordingPromiseRef.current;
+          if (res?.uri) targetUri = res.uri;
+        } catch {}
+      }
+    }
+
+    if (!targetUri && clips.length === 0) {
       Alert.alert('No video recorded', 'Please record a clip or choose one from your gallery first.');
       return;
     }
     router.push({
       pathname: '/editor',
       params: {
-        src: recordedUri || undefined,
+        src: targetUri || undefined,
         kind: 'video',
         filter: liveFilter,
         effect: liveEffect,
@@ -146,29 +205,58 @@ export default function CameraScreen() {
   const toggleRecord = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     if (recording) {
-      try {
-        cameraRef.current?.stopRecording();
-      } catch {}
-      setRecording(false);
+      stopActiveRecording();
     } else {
+      if (!micPermission?.granted) {
+        const micRes = await requestMicPermission();
+        if (!micRes.granted) {
+          Alert.alert('Microphone needed', 'Please allow microphone access to record videos with sound.');
+          return;
+        }
+      }
+
+      const maxSec = getDurationSeconds(duration);
+      setElapsed(0);
       setRecording(true);
-      setElapsed((prev) => prev + 15);
-      setClips((prev) => [...prev, 15]);
+
+      timerRef.current = setInterval(() => {
+        setElapsed((prev) => {
+          const next = prev + 1;
+          if (next >= maxSec) {
+            stopActiveRecording();
+            return maxSec;
+          }
+          return next;
+        });
+      }, 1000);
+
       try {
         if (cameraRef.current) {
           const promise = cameraRef.current.recordAsync({
-            maxDuration: duration === '15s' ? 15 : duration === '30s' ? 30 : 60,
+            maxDuration: maxSec,
           });
+          recordingPromiseRef.current = promise;
           promise
             .then((vid) => {
               if (vid?.uri) {
                 setRecordedUri(vid.uri);
+                setClips((prev) => [...prev, elapsed || 1]);
               }
             })
-            .catch(() => {});
+            .catch((err) => {
+              console.warn('recordAsync error:', err);
+            })
+            .finally(() => {
+              if (timerRef.current) {
+                clearInterval(timerRef.current);
+                timerRef.current = null;
+              }
+              setRecording(false);
+            });
         }
       } catch (err) {
         console.warn('Record start error:', err);
+        stopActiveRecording();
       }
     }
   };
@@ -326,9 +414,11 @@ export default function CameraScreen() {
       </View>
 
       {/* Recording Duration Indicator */}
-      {(recording || clips.length > 0) && (
+      {(recording || clips.length > 0 || elapsed > 0) && (
         <View style={[styles.timerBadge, { top: topPadding + 14 }]}>
-          <Text style={styles.timerBadgeText}>{total} / 10:00</Text>
+          <Text style={styles.timerBadgeText}>
+            {total} / {duration}
+          </Text>
         </View>
       )}
 

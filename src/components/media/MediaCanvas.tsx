@@ -21,18 +21,37 @@ interface MediaCanvasProps {
   editable?: boolean;
   isThumbnail?: boolean;
   muted?: boolean;
+  paused?: boolean;
+  trim?: [number, number];
   selectedText?: string | null;
   onSelectText?: (id: string | null) => void;
   onMoveText?: (id: string, x: number, y: number) => void;
   textScale?: number;
 }
 
-function VideoLayer({ src, fit, muted = false }: { src: string; fit: 'cover' | 'contain'; muted?: boolean }) {
+function VideoLayer({
+  src,
+  fit,
+  muted = false,
+  paused = false,
+  trim,
+}: {
+  src: string;
+  fit: 'cover' | 'contain';
+  muted?: boolean;
+  paused?: boolean;
+  trim?: [number, number];
+}) {
   const player = useVideoPlayer(src, (p) => {
     p.loop = true;
     p.muted = Boolean(muted);
     p.volume = muted ? 0 : 1;
-    p.play();
+    if (trim && trim[0] > 0) {
+      p.currentTime = trim[0];
+    }
+    if (!paused) {
+      p.play();
+    }
   });
 
   React.useEffect(() => {
@@ -41,6 +60,42 @@ function VideoLayer({ src, fit, muted = false }: { src: string; fit: 'cover' | '
       player.volume = muted ? 0 : 1;
     }
   }, [player, muted]);
+
+  React.useEffect(() => {
+    if (player) {
+      if (paused) {
+        player.pause();
+      } else {
+        player.play();
+      }
+    }
+  }, [player, paused]);
+
+  // Trim playback looping bounds
+  React.useEffect(() => {
+    if (!player || !trim) return;
+    const [start, end] = trim;
+    const sub = player.addListener('timeUpdate', (event) => {
+      if (event.currentTime >= end) {
+        player.currentTime = start;
+        if (!paused) player.play();
+      } else if (event.currentTime < start) {
+        player.currentTime = start;
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [player, trim, paused]);
+
+  // When trim start changes, seek to it
+  const trimStart = trim?.[0];
+  React.useEffect(() => {
+    if (player && typeof trimStart === 'number') {
+      player.currentTime = trimStart;
+      if (!paused) player.play();
+    }
+  }, [player, trimStart, paused]);
 
   React.useEffect(() => {
     return () => {
@@ -78,6 +133,8 @@ export function MediaCanvas({
   editable,
   isThumbnail,
   muted,
+  paused,
+  trim,
   selectedText,
   onSelectText,
   textScale = 1,
@@ -141,9 +198,9 @@ export function MediaCanvas({
         ]}
       >
         {isVideo && !isThumbnail ? (
-          <VideoLayer src={src} fit={fit} muted={Boolean(muted)} />
+          <VideoLayer src={src} fit={fit} muted={Boolean(muted)} paused={paused} trim={trim} />
         ) : isVideo && isThumbnail ? (
-          <VideoLayer src={src} fit={fit} muted={true} />
+          <VideoLayer src={src} fit={fit} muted={true} paused={paused} trim={trim} />
         ) : isSplit ? (
           <View style={styles.splitRow}>
             <Image

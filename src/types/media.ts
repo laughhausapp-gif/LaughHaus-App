@@ -32,6 +32,7 @@ export interface MediaEdit {
   effect: EffectId;
   adjust: MediaAdjust;
   texts: TextLayer[];
+  trim?: [number, number];
 }
 
 export interface EditedMedia {

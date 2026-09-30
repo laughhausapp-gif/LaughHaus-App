@@ -88,6 +88,7 @@ export default function PostCreateScreen() {
     kind?: 'video' | 'photo';
     filter?: string;
     effect?: string;
+    trim?: string;
   }>();
 
   const isDetectedPhoto =
@@ -98,6 +99,13 @@ export default function PostCreateScreen() {
         params.src.startsWith('data:image/')
       : false);
 
+  let parsedTrim: [number, number] | undefined = undefined;
+  if (params.trim) {
+    try {
+      parsedTrim = JSON.parse(params.trim);
+    } catch {}
+  }
+
   const media: EditedMedia = {
     src: params.src || '',
     kind: isDetectedPhoto ? 'photo' : (params.kind || 'video'),
@@ -105,6 +113,7 @@ export default function PostCreateScreen() {
       ...defaultEdit,
       filter: params.filter || 'Original',
       effect: (params.effect as EffectId) || 'none',
+      trim: parsedTrim,
     },
   };
 
@@ -164,8 +173,13 @@ export default function PostCreateScreen() {
       permissions,
     });
 
-    // Immediately return the user to the app feed!
-    router.replace(target === 'story' ? '/(tabs)' : '/(tabs)');
+    // Immediately return the user to the app feed and dismiss all creation stack screens
+    try {
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+    } catch {}
+    router.replace('/(tabs)');
   };
 
   const togglePermission = (key: string) => {

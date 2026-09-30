@@ -14,7 +14,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
-import { ArrowLeft, Share2, Play, Grid, Globe, ExternalLink } from 'lucide-react-native';
+import { ArrowLeft, Share2, Play, Grid, Globe, ExternalLink, Image as ImageIcon } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
@@ -273,7 +273,11 @@ export default function UserProfileScreen() {
                   contentFit="cover"
                 />
                 <View style={styles.gridOverlay}>
-                  <Play size={11} color="#ffffff" fill="#ffffff" />
+                  {video.kind === 'photo' ? (
+                    <ImageIcon size={11} color="#ffffff" />
+                  ) : (
+                    <Play size={11} color="#ffffff" fill="#ffffff" />
+                  )}
                   <Text style={styles.gridViews}>{video.views || video.viewsCount || '0'}</Text>
                 </View>
               </Pressable>

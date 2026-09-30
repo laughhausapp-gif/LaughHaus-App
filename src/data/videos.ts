@@ -47,14 +47,13 @@ export function getVideo(id: string): Video {
 
 export function formatBackendVideo(v: any): Video {
   const posterUrl = api.resolveMediaUrl(
-    v.poster || v.thumbnailUrl || 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
+    v.poster || v.thumbnailUrl || v.playbackUrl || '',
   );
   let rawPlayback = v.playbackUrl;
   if (
     !rawPlayback ||
     rawPlayback.includes('gtv-videos-bucket') ||
-    rawPlayback.endsWith('.txt') ||
-    rawPlayback.includes('/uploads/')
+    rawPlayback.endsWith('.txt')
   ) {
     rawPlayback = undefined;
   }

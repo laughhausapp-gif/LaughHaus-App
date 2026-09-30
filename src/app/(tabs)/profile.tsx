@@ -29,6 +29,7 @@ import {
   ChartNoAxesColumn,
   Copy,
   Send,
+  Image as ImageIcon,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
@@ -556,7 +557,11 @@ export default function ProfileScreen() {
 
                 {/* Views Count on Bottom Left */}
                 <View style={styles.viewsOverlay}>
-                  <Play size={10} color="#ffffff" fill="#ffffff" />
+                  {video.kind === 'photo' ? (
+                    <ImageIcon size={10} color="#ffffff" />
+                  ) : (
+                    <Play size={10} color="#ffffff" fill="#ffffff" />
+                  )}
                   <Text style={styles.viewsText}>{video.views}</Text>
                 </View>
               </Pressable>

@@ -34,7 +34,7 @@ const FEED_TABS = ['For You', 'Following', 'LIVE'] as const;
 type FeedTab = (typeof FEED_TABS)[number];
 
 export default function HomeScreen() {
-  const { guard } = useApp();
+  const { guard, user: authUser } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
@@ -53,6 +53,7 @@ export default function HomeScreen() {
 
   // Live Backend Feed State
   const [liveVideos, setLiveVideos] = useState<Video[]>([]);
+  const [liveStories, setLiveStories] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadFeed = useCallback(async () => {
@@ -67,9 +68,8 @@ export default function HomeScreen() {
         });
         const validData = res.data.filter(
           (v: any) =>
-            v.playbackUrl &&
-            !v.playbackUrl.includes('/uploads/') &&
-            !v.playbackUrl.endsWith('.txt') &&
+            (v.playbackUrl || v.thumbnailUrl) &&
+            !v.playbackUrl?.endsWith('.txt') &&
             v.id !== 'v1' &&
             v.id !== 'v2' &&
             v.id !== 'v3' &&
@@ -89,19 +89,32 @@ export default function HomeScreen() {
     }
   }, [activeTab]);
 
+  const loadStories = useCallback(async () => {
+    try {
+      const storiesRes = await api.getStories();
+      if (Array.isArray(storiesRes)) {
+        setLiveStories(storiesRes);
+      }
+    } catch {
+      setLiveStories([]);
+    }
+  }, []);
+
   const { completedUploadsCount } = useUpload();
   const lastCompletedRef = useRef(completedUploadsCount);
 
   React.useEffect(() => {
     loadFeed();
-  }, [loadFeed]);
+    loadStories();
+  }, [loadFeed, loadStories]);
 
   React.useEffect(() => {
     if (completedUploadsCount > lastCompletedRef.current) {
       lastCompletedRef.current = completedUploadsCount;
       loadFeed();
+      loadStories();
     }
-  }, [completedUploadsCount, loadFeed]);
+  }, [completedUploadsCount, loadFeed, loadStories]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -260,34 +273,71 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {/* Stories Tray - ONLY visible on Following tab, exactly like web prototype */}
-        {activeTab === 'Following' && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.storiesContainer}
-            style={styles.storiesScroll}
-          >
-            {/* User's Own Story Create */}
-            <Pressable
-              onPress={() => guard(() => router.push('/create/story' as any))}
-              style={styles.storyItem}
-            >
-              <View style={{ position: 'relative' }}>
-                <Avatar src={currentUser.avatar} size={48} />
-                <View style={styles.storyPlus}>
-                  <Plus size={10} color="#ffffff" strokeWidth={3} />
-                </View>
-              </View>
-              <Text style={styles.storyUsername} numberOfLines={1}>
-                Your story
-              </Text>
-            </Pressable>
-
-            {/* Other Users' Stories */}
-            {usersWithStory.map((u) => (
+        {/* Stories Tray */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.storiesContainer}
+          style={styles.storiesScroll}
+        >
+          {/* User's Own Story */}
+          {(() => {
+            const myUser = authUser || currentUser;
+            const myStory = liveStories.find(
+              (s) => s.user?.id === myUser?.id || s.user?.username === myUser?.username
+            );
+            return (
               <Pressable
-                key={u.id}
+                onPress={() =>
+                  guard(() => {
+                    if (myStory) {
+                      router.push(`/story/${myUser.id}` as any);
+                    } else {
+                      router.push('/create/story' as any);
+                    }
+                  })
+                }
+                style={styles.storyItem}
+              >
+                <View style={{ position: 'relative' }}>
+                  <Avatar src={myUser?.avatar || currentUser.avatar} size={48} ring={myStory ? 'story' : undefined} />
+                  {!myStory && (
+                    <View style={styles.storyPlus}>
+                      <Plus size={10} color="#ffffff" strokeWidth={3} />
+                    </View>
+                  )}
+                </View>
+                <Text style={styles.storyUsername} numberOfLines={1}>
+                  Your story
+                </Text>
+              </Pressable>
+            );
+          })()}
+
+          {/* Other Users' Stories from live backend */}
+          {liveStories
+            .filter((s) => {
+              const myUser = authUser || currentUser;
+              return s.user?.id !== myUser?.id && s.user?.username !== myUser?.username;
+            })
+            .map((entry) => (
+              <Pressable
+                key={entry.user.id}
+                onPress={() => guard(() => router.push(`/story/${entry.user.id}` as any))}
+                style={styles.storyItem}
+              >
+                <Avatar src={entry.user.avatar} size={48} ring="story" />
+                <Text style={styles.storyUsername} numberOfLines={1}>
+                  {entry.user.username}
+                </Text>
+              </Pressable>
+            ))}
+
+          {/* Fallback mock stories if few live stories */}
+          {liveStories.length <= 1 &&
+            usersWithStory.map((u) => (
+              <Pressable
+                key={`mock_${u.id}`}
                 onPress={() => guard(() => router.push(`/story/${u.id}` as any))}
                 style={styles.storyItem}
               >
@@ -297,8 +347,7 @@ export default function HomeScreen() {
                 </Text>
               </Pressable>
             ))}
-          </ScrollView>
-        )}
+        </ScrollView>
       </View>
 
       {/* Sheets */}
