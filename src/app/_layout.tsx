@@ -74,6 +74,8 @@ export default function RootLayout() {
                 name="profile/edit"
                 options={{ presentation: 'modal', headerShown: false }}
               />
+              <Stack.Screen name="connections/[userId]" options={{ headerShown: false }} />
+              <Stack.Screen name="connections/[userId]/[type]" options={{ headerShown: false }} />
             </Stack>
             <AuthPromptModal />
             <ToastBanner />

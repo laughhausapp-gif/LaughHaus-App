@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,11 +8,13 @@ import {
   Dimensions,
   Platform,
   StatusBar,
+  Linking,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
-import { ArrowLeft, Share2, Play, Grid } from 'lucide-react-native';
+import { ArrowLeft, Share2, Play, Grid, Globe, ExternalLink } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
@@ -27,52 +29,122 @@ const GRID_ITEM_SIZE = (SCREEN_WIDTH - 4) / 3;
 
 export default function UserProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const user = getUser(id ?? '');
+  const fallbackUser = getUser(id ?? '');
   const { colors } = useTheme();
-  const { guard, toast } = useApp();
+  const { user: currentUser, guard, toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
-  const [isFollowing, setIsFollowing] = useState(user.isFollowing ?? false);
-  const [fetchedVideos, setFetchedVideos] = useState<any[]>([]);
 
-  React.useEffect(() => {
-    if (!user?.id) return;
-    api.getUserVideos(user.id)
+  const [liveUser, setLiveUser] = useState<any>(null);
+  const [isFollowing, setIsFollowing] = useState<boolean>(fallbackUser.isFollowing ?? false);
+  const [followersCount, setFollowersCount] = useState<number>(
+    parseInt(String(fallbackUser.followers || '0'), 10) || 0
+  );
+  const [followingCount, setFollowingCount] = useState<number>(
+    parseInt(String(fallbackUser.following || '0'), 10) || 0
+  );
+  const [likesCount, setLikesCount] = useState<number>(
+    parseInt(String(fallbackUser.likes || '0'), 10) || 0
+  );
+  const [fetchedVideos, setFetchedVideos] = useState<any[]>([]);
+  const [loadingVideos, setLoadingVideos] = useState(false);
+
+  // Fetch full live profile from backend (including bio, website, counts, isFollowing)
+  useEffect(() => {
+    if (!id) return;
+    api.getUserProfile(id)
+      .then((profile: any) => {
+        if (profile) {
+          setLiveUser(profile);
+          setIsFollowing(Boolean(profile.isFollowing));
+          setFollowersCount(profile.followersCount ?? 0);
+          setFollowingCount(profile.followingCount ?? 0);
+          setLikesCount(profile.likesCount ?? 0);
+        }
+      })
+      .catch((err: any) => {
+        console.warn('Could not load user profile from backend:', err);
+      });
+  }, [id]);
+
+  // Fetch user's videos
+  useEffect(() => {
+    const targetId = liveUser?.id || id;
+    if (!targetId) return;
+    setLoadingVideos(true);
+    api.getUserVideos(targetId)
       .then((data) => {
         if (Array.isArray(data)) {
           setFetchedVideos(data);
         }
       })
-      .catch(() => {});
-  }, [user?.id]);
+      .catch(() => {})
+      .finally(() => setLoadingVideos(false));
+  }, [liveUser?.id, id]);
 
-  const displayVideos = fetchedVideos;
+  const displayUser = {
+    id: liveUser?.id || fallbackUser.id || id,
+    name: liveUser?.name || fallbackUser.name || 'User',
+    username: (liveUser?.username || fallbackUser.username || 'user').replace(/^@+/, ''),
+    avatar: liveUser?.avatar || fallbackUser.avatar,
+    bio: liveUser?.bio !== undefined ? liveUser.bio : fallbackUser.bio,
+    website: liveUser?.website || '',
+    verified: Boolean(liveUser?.verified ?? fallbackUser.verified),
+    hasStory: Boolean(fallbackUser.hasStory),
+  };
+
+  const isMe = currentUser?.id && displayUser.id === currentUser.id;
 
   const toggleFollow = () => {
     guard(() => {
-      setIsFollowing((prev) => {
-        const next = !prev;
-        toast(next ? `Following @${user.username}` : `Unfollowed @${user.username}`);
-        return next;
-      });
-      api.toggleFollow(user.id).catch(() => {});
+      const willFollow = !isFollowing;
+      setIsFollowing(willFollow);
+      // Immediately update follower count optimistically
+      setFollowersCount((prev) => (willFollow ? prev + 1 : Math.max(0, prev - 1)));
+      toast(willFollow ? `Following @${displayUser.username}` : `Unfollowed @${displayUser.username}`);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+
+      api.toggleFollow(displayUser.id)
+        .then((res: any) => {
+          if (res?.followersCount !== undefined) {
+            setFollowersCount(res.followersCount);
+          }
+          if (res?.following !== undefined) {
+            setIsFollowing(Boolean(res.following));
+          }
+        })
+        .catch(() => {
+          // Rollback on network failure
+          setIsFollowing(!willFollow);
+          setFollowersCount((prev) => (willFollow ? Math.max(0, prev - 1) : prev + 1));
+          toast('Failed to update follow status');
+        });
     });
+  };
+
+  const openWebsite = () => {
+    if (!displayUser.website) return;
+    const url = displayUser.website.startsWith('http')
+      ? displayUser.website
+      : `https://${displayUser.website}`;
+    Linking.openURL(url).catch(() => toast('Could not open link'));
   };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
+      <StatusBar barStyle={colors.ink === '#FFFFFF' ? 'light-content' : 'dark-content'} />
+
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: colors.line, paddingTop: topPadding + 6 }]}>
         <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
           <ArrowLeft size={22} color={colors.ink} />
         </Pressable>
         <View style={styles.usernameRow}>
-          <Text style={[styles.headerUsername, { color: colors.ink }]}>@{user.username}</Text>
-          {user.verified && <VerifiedBadge size={14} />}
+          <Text style={[styles.headerUsername, { color: colors.ink }]}>@{displayUser.username}</Text>
+          {displayUser.verified && <VerifiedBadge size={14} />}
         </View>
         <Pressable
           onPress={() => toast('Profile link copied')}
@@ -86,47 +158,94 @@ export default function UserProfileScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
         {/* Profile Card */}
         <View style={styles.profileHero}>
-          <Avatar src={user.avatar} size={88} ring={user.hasStory ? 'story' : 'none'} />
-          <Text style={[styles.name, { color: colors.ink }]}>{user.name}</Text>
-          <Text style={[styles.bio, { color: colors.muted }]}>{user.bio}</Text>
+          <Avatar src={displayUser.avatar} size={88} ring={displayUser.hasStory ? 'story' : 'none'} />
+          <Text style={[styles.name, { color: colors.ink }]}>{displayUser.name}</Text>
 
-          {/* Stats */}
+          {/* Bio (Visible to other users!) */}
+          {displayUser.bio ? (
+            <Text style={[styles.bio, { color: colors.muted }]}>{displayUser.bio}</Text>
+          ) : null}
+
+          {/* Website Link (Visible and clickable!) */}
+          {displayUser.website ? (
+            <Pressable onPress={openWebsite} style={styles.websiteBox} hitSlop={8}>
+              <Globe size={13} color={colors.brand} />
+              <Text style={[styles.websiteText, { color: colors.brand }]} numberOfLines={1}>
+                {displayUser.website.replace(/^https?:\/\//, '')}
+              </Text>
+              <ExternalLink size={11} color={colors.brand} />
+            </Pressable>
+          ) : null}
+
+          {/* Stats: Following and Followers are fully clickable! */}
           <View style={styles.statsRow}>
-            <View style={styles.statCol}>
-              <Text style={[styles.statValue, { color: colors.ink }]}>{user.following}</Text>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/connections/[userId]/[type]',
+                  params: { userId: displayUser.id, type: 'following' },
+                })
+              }
+              style={styles.statCol}
+            >
+              <Text style={[styles.statValue, { color: colors.ink }]}>{followingCount}</Text>
               <Text style={[styles.statLabel, { color: colors.muted }]}>Following</Text>
-            </View>
+            </Pressable>
+
             <View style={[styles.statDivider, { backgroundColor: colors.line }]} />
-            <View style={styles.statCol}>
-              <Text style={[styles.statValue, { color: colors.ink }]}>{user.followers}</Text>
+
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/connections/[userId]/[type]',
+                  params: { userId: displayUser.id, type: 'followers' },
+                })
+              }
+              style={styles.statCol}
+            >
+              <Text style={[styles.statValue, { color: colors.ink }]}>{followersCount}</Text>
               <Text style={[styles.statLabel, { color: colors.muted }]}>Followers</Text>
-            </View>
+            </Pressable>
+
             <View style={[styles.statDivider, { backgroundColor: colors.line }]} />
+
             <View style={styles.statCol}>
-              <Text style={[styles.statValue, { color: colors.ink }]}>{user.likes}</Text>
+              <Text style={[styles.statValue, { color: colors.ink }]}>{likesCount}</Text>
               <Text style={[styles.statLabel, { color: colors.muted }]}>Likes</Text>
             </View>
           </View>
 
           {/* Follow and Message Buttons */}
-          <View style={styles.actionsRow}>
-            <Button
-              variant={isFollowing ? 'secondary' : 'primary'}
-              size="md"
-              onPress={toggleFollow}
-              style={{ flex: 2 }}
-            >
-              {isFollowing ? 'Following' : 'Follow'}
-            </Button>
-            <Button
-              variant="outline"
-              size="md"
-              onPress={() => router.push('/messages/c1' as any)}
-              style={{ flex: 1 }}
-            >
-              Message
-            </Button>
-          </View>
+          {!isMe && (
+            <View style={styles.actionsRow}>
+              <Button
+                variant={isFollowing ? 'secondary' : 'primary'}
+                size="md"
+                onPress={toggleFollow}
+                style={{ flex: 2 }}
+              >
+                {isFollowing ? 'Following' : 'Follow'}
+              </Button>
+              <Button
+                variant="outline"
+                size="md"
+                onPress={() =>
+                  router.push({
+                    pathname: '/messages/[id]',
+                    params: {
+                      id: displayUser.id,
+                      targetUserId: displayUser.id,
+                      targetUserName: displayUser.name || displayUser.username,
+                      targetUserAvatar: displayUser.avatar,
+                    },
+                  })
+                }
+                style={{ flex: 1 }}
+              >
+                Message
+              </Button>
+            </View>
+          )}
         </View>
 
         {/* Tab & Grid */}
@@ -136,9 +255,13 @@ export default function UserProfileScreen() {
           </View>
         </View>
 
-        {displayVideos.length > 0 ? (
+        {loadingVideos ? (
+          <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+            <ActivityIndicator size="small" color={colors.brand} />
+          </View>
+        ) : fetchedVideos.length > 0 ? (
           <View style={styles.gridContainer}>
-            {displayVideos.map((video) => (
+            {fetchedVideos.map((video) => (
               <Pressable
                 key={video.id}
                 onPress={() => router.push(`/video/${video.id}` as any)}
@@ -151,7 +274,7 @@ export default function UserProfileScreen() {
                 />
                 <View style={styles.gridOverlay}>
                   <Play size={11} color="#ffffff" fill="#ffffff" />
-                  <Text style={styles.gridViews}>{video.views || '0'}</Text>
+                  <Text style={styles.gridViews}>{video.views || video.viewsCount || '0'}</Text>
                 </View>
               </Pressable>
             ))}
@@ -210,6 +333,19 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     maxWidth: 280,
   },
+  websiteBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  websiteText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -220,6 +356,7 @@ const styles = StyleSheet.create({
   statCol: {
     alignItems: 'center',
     flex: 1,
+    paddingVertical: 4,
   },
   statValue: {
     fontSize: 17,

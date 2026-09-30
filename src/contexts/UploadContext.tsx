@@ -92,37 +92,58 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           statusText: 'Uploading video...',
         });
 
-        // 1. Upload video directly to Cloudflare Stream CDN with progress callback
-        const cfResult = await api.uploadVideoToCloudflare(task.media.src, (pct) => {
-          if (cancelledIdsRef.current.has(task.id)) return;
-          updateTask(task.id, {
-            progress: pct,
-            statusText: pct >= 90 ? 'Finalizing video...' : `Uploading (${pct}%)`,
-          });
-        });
-
-        if (cancelledIdsRef.current.has(task.id)) return;
-
-        // 2. Publish post metadata
-        updateTask(task.id, {
-          progress: 96,
-          status: 'processing',
-          statusText: 'Publishing post...',
-        });
-
         const tags = (task.caption.match(/#[a-zA-Z0-9_]+/g) || []).map((t) => t.substring(1));
         const mentions = (task.caption.match(/@[a-zA-Z0-9_.]+/g) || []).map((m) => m.substring(1));
 
-        await api.publishVideo(cfResult.videoId, {
-          caption: task.caption,
-          destination: task.destination,
-          tags,
-          mentions,
-          mediaEdit: task.media.edit,
-          allowComments: task.permissions['Allow comments'],
-          allowDuet: task.permissions['Allow Duet'],
-          allowStitch: task.permissions['Allow Stitch'],
-        });
+        let cfResult: { videoId: string; streamId: string } | null = null;
+        try {
+          cfResult = await api.uploadVideoToCloudflare(task.media.src, (pct) => {
+            if (cancelledIdsRef.current.has(task.id)) return;
+            updateTask(task.id, {
+              progress: pct,
+              statusText: pct >= 90 ? 'Finalizing video...' : `Uploading (${pct}%)`,
+            });
+          });
+        } catch (cfErr) {
+          console.warn('Direct Cloudflare upload failed, fallback to server upload:', cfErr);
+          updateTask(task.id, {
+            progress: 55,
+            statusText: 'Uploading video...',
+          });
+          await api.uploadMediaFile(task.media.src, 'video', {
+            caption: task.caption,
+            destination: task.destination,
+            tags,
+            mentions,
+            mediaEdit: task.media.edit,
+            allowComments: task.permissions['Allow comments'],
+            allowDuet: task.permissions['Allow Duet'],
+            allowStitch: task.permissions['Allow Stitch'],
+          });
+          cfResult = null;
+        }
+
+        if (cancelledIdsRef.current.has(task.id)) return;
+
+        if (cfResult) {
+          // 2. Publish post metadata
+          updateTask(task.id, {
+            progress: 96,
+            status: 'processing',
+            statusText: 'Publishing post...',
+          });
+
+          await api.publishVideo(cfResult.videoId, {
+            caption: task.caption,
+            destination: task.destination,
+            tags,
+            mentions,
+            mediaEdit: task.media.edit,
+            allowComments: task.permissions['Allow comments'],
+            allowDuet: task.permissions['Allow Duet'],
+            allowStitch: task.permissions['Allow Stitch'],
+          });
+        }
       } else {
         // Photo upload directly to backend
         updateTask(task.id, {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,10 +7,11 @@ import {
   FlatList,
   Platform,
   StatusBar,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   Heart,
   MessageCircle,
@@ -25,26 +26,81 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Avatar } from '../../components/ui/Avatar';
-import { conversations } from '../../data/inbox';
-import { getUser } from '../../data/users';
-import { resolveAsset } from '../../data/assets';
-import { ActivityType } from '../../types';
+import { Button } from '../../components/ui/Button';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useApp } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
 
 export default function InboxScreen() {
   const { colors } = useTheme();
   const { t } = usePreferences();
-  const { notifications, markRead, markAllRead, unreadCount } = useApp();
+  const { signedIn, guard, toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
-  const [tab, setTab] = useState<'activity' | 'messages'>('messages');
 
-  const getActivityIcon = (type: ActivityType) => {
+  const [tab, setTab] = useState<'messages' | 'activity'>('messages');
+  const [conversations, setConversations] = useState<any[]>([]);
+  const [activities, setActivities] = useState<any[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadData = useCallback(async () => {
+    if (!signedIn) return;
+    try {
+      const [convosRes, notifsRes] = await Promise.all([
+        api.getConversations().catch(() => []),
+        api.getNotifications().catch(() => []),
+      ]);
+      setConversations(Array.isArray(convosRes) ? convosRes : []);
+      setActivities(Array.isArray(notifsRes) ? notifsRes : []);
+    } catch (err) {
+      console.warn('Error loading inbox data:', err);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [signedIn]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
+
+  const handleMarkAllRead = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setActivities((prev) => prev.map((a) => ({ ...a, read: true, unread: false })));
+    toast('All activities marked as read');
+    try {
+      await api.markNotificationsRead();
+    } catch {}
+  };
+
+  const handleActivityPress = (item: any) => {
+    if (!item.read) {
+      setActivities((prev) =>
+        prev.map((a) => (a.id === item.id ? { ...a, read: true, unread: false } : a))
+      );
+      api.markNotificationRead(item.id).catch(() => {});
+    }
+
+    if (item.type === 'follow' && item.actor?.id) {
+      router.push(`/user/${item.actor.id}`);
+    } else if (item.videoId) {
+      router.push(`/video/${item.videoId}`);
+    } else if (item.actor?.id) {
+      router.push(`/user/${item.actor.id}`);
+    }
+  };
+
+  const getActivityIcon = (type: string) => {
     switch (type) {
       case 'like':
         return <Heart size={12} color="#ffffff" fill="#ffffff" />;
@@ -65,7 +121,7 @@ export default function InboxScreen() {
     }
   };
 
-  const getActivityBadgeColor = (type: ActivityType) => {
+  const getActivityBadgeColor = (type: string) => {
     switch (type) {
       case 'like':
         return '#ff3045';
@@ -79,6 +135,8 @@ export default function InboxScreen() {
         return colors.accent;
     }
   };
+
+  const unreadCount = activities.filter((a) => !a.read).length;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
@@ -97,11 +155,9 @@ export default function InboxScreen() {
         <View style={styles.headerActions}>
           {tab === 'activity' ? (
             <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                markAllRead();
-              }}
-              style={styles.markAllBtn}
+              onPress={handleMarkAllRead}
+              disabled={activities.length === 0}
+              style={[styles.markAllBtn, activities.length === 0 && { opacity: 0.5 }]}
             >
               <CheckCheck size={18} color={colors.brand} />
               <Text style={[styles.markAllText, { color: colors.brand }]}>Mark read</Text>
@@ -109,8 +165,10 @@ export default function InboxScreen() {
           ) : (
             <Pressable
               onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                router.push('/messages/c1' as any);
+                guard(() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  router.push('/connections/me/following' as any);
+                });
               }}
               style={styles.iconBtn}
             >
@@ -169,16 +227,28 @@ export default function InboxScreen() {
       {tab === 'messages' ? (
         <FlatList
           data={conversations}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingVertical: 8 }}
+          keyExtractor={(item) => item.id || String(Math.random())}
+          contentContainerStyle={{ paddingVertical: 8, flexGrow: 1 }}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />
+          }
           renderItem={({ item }) => {
-            const otherUserId = item.userIds.find((id) => id !== 'me') ?? item.userIds[0];
-            const otherUser = getUser(otherUserId);
-            const title = item.groupName ?? otherUser.name;
+            const peer = item.peer;
+            const title = peer?.name || peer?.username || 'User';
 
             return (
               <Pressable
-                onPress={() => router.push(`/messages/${item.id}` as any)}
+                onPress={() => {
+                  router.push({
+                    pathname: '/messages/[id]',
+                    params: {
+                      id: peer?.id || item.id,
+                      targetUserId: peer?.id,
+                      targetUserName: peer?.name,
+                      targetUserAvatar: peer?.avatar,
+                    },
+                  });
+                }}
                 style={({ pressed }) => [
                   styles.convoRow,
                   { borderBottomColor: colors.line },
@@ -186,7 +256,7 @@ export default function InboxScreen() {
                 ]}
               >
                 <View style={{ position: 'relative' }}>
-                  <Avatar src={otherUser.avatar} size={50} />
+                  <Avatar src={peer?.avatar} size={50} />
                   {item.unread > 0 && (
                     <View style={[styles.unreadDot, { backgroundColor: colors.brand }]} />
                   )}
@@ -196,7 +266,11 @@ export default function InboxScreen() {
                     <Text style={[styles.convoTitle, { color: colors.ink }]} numberOfLines={1}>
                       {title}
                     </Text>
-                    <Text style={[styles.convoTime, { color: colors.muted }]}>{item.time}</Text>
+                    <Text style={[styles.convoTime, { color: colors.muted }]}>
+                      {typeof item.time === 'string' && item.time.includes('T')
+                        ? new Date(item.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                        : item.time || 'Recently'}
+                    </Text>
                   </View>
                   <Text
                     style={[
@@ -206,43 +280,60 @@ export default function InboxScreen() {
                     ]}
                     numberOfLines={1}
                   >
-                    {item.last}
+                    {item.last || 'Message'}
                   </Text>
                 </View>
               </Pressable>
             );
           }}
           ListEmptyComponent={
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 80, paddingHorizontal: 32 }}>
-              <MessageCircle size={48} color={colors.muted} style={{ marginBottom: 12, opacity: 0.6 }} />
-              <Text style={{ color: colors.ink, fontSize: 18, fontWeight: '700', marginBottom: 6, textAlign: 'center' }}>
+            <View style={styles.emptyInboxBox}>
+              <View style={[styles.emptyIconCircle, { backgroundColor: colors.surface2 }]}>
+                <MessageCircle size={40} color={colors.brand} />
+              </View>
+              <Text style={[styles.emptyInboxTitle, { color: colors.ink }]}>
                 No messages yet
               </Text>
-              <Text style={{ color: colors.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
-                Direct messages from people you follow will appear here.
+              <Text style={[styles.emptyInboxDesc, { color: colors.muted }]}>
+                Direct messages with friends and creators you connect with will appear here.
               </Text>
+              <Button
+                variant="primary"
+                size="md"
+                onPress={() => {
+                  guard(() => {
+                    router.push('/connections/me/following' as any);
+                  });
+                }}
+                style={{ marginTop: 16 }}
+              >
+                Start a Conversation
+              </Button>
             </View>
           }
         />
       ) : (
         <FlatList
-          data={notifications}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingVertical: 8 }}
+          data={activities}
+          keyExtractor={(item) => item.id || String(Math.random())}
+          contentContainerStyle={{ paddingVertical: 8, flexGrow: 1 }}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />
+          }
           renderItem={({ item }) => {
-            const actUser = item.userId ? getUser(item.userId) : null;
+            const actor = item.actor;
             return (
               <Pressable
-                onPress={() => markRead(item.id)}
+                onPress={() => handleActivityPress(item)}
                 style={({ pressed }) => [
                   styles.activityRow,
                   { borderBottomColor: colors.line },
-                  item.unread && { backgroundColor: colors.surface },
+                  !item.read && { backgroundColor: colors.surface },
                   pressed && { opacity: 0.8 },
                 ]}
               >
                 <View style={{ position: 'relative' }}>
-                  <Avatar src={actUser?.avatar} size={44} />
+                  <Avatar src={actor?.avatar} size={44} />
                   <View
                     style={[
                       styles.actBadge,
@@ -254,14 +345,20 @@ export default function InboxScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.actText, { color: colors.ink }]} numberOfLines={2}>
-                    <Text style={{ fontWeight: '700' }}>{actUser ? `@${actUser.username} ` : ''}</Text>
-                    {item.text}
+                    <Text style={{ fontWeight: '700' }}>
+                      {actor?.username ? `@${actor.username} ` : ''}
+                    </Text>
+                    {item.text || 'interacted with your content'}
                   </Text>
-                  <Text style={[styles.actTime, { color: colors.muted }]}>{item.time}</Text>
+                  <Text style={[styles.actTime, { color: colors.muted }]}>
+                    {item.time
+                      ? new Date(item.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                      : 'Just now'}
+                  </Text>
                 </View>
-                {item.thumb && (
+                {item.video?.thumbnailUrl && (
                   <Image
-                    source={resolveAsset(item.thumb)}
+                    source={{ uri: item.video.thumbnailUrl }}
                     style={styles.actThumb}
                     contentFit="cover"
                   />
@@ -270,14 +367,24 @@ export default function InboxScreen() {
             );
           }}
           ListEmptyComponent={
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 80, paddingHorizontal: 32 }}>
-              <Bell size={48} color={colors.muted} style={{ marginBottom: 12, opacity: 0.6 }} />
-              <Text style={{ color: colors.ink, fontSize: 18, fontWeight: '700', marginBottom: 6, textAlign: 'center' }}>
+            <View style={styles.emptyInboxBox}>
+              <View style={[styles.emptyIconCircle, { backgroundColor: colors.surface2 }]}>
+                <Bell size={40} color={colors.brand} />
+              </View>
+              <Text style={[styles.emptyInboxTitle, { color: colors.ink }]}>
                 All caught up
               </Text>
-              <Text style={{ color: colors.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
-                When you receive likes, comments, or followers, they'll appear here.
+              <Text style={[styles.emptyInboxDesc, { color: colors.muted }]}>
+                When you receive likes, comments, or new followers, they'll appear right here.
               </Text>
+              <Button
+                variant="outline"
+                size="md"
+                onPress={() => router.push('/(tabs)/discover')}
+                style={{ marginTop: 16 }}
+              >
+                Discover Creators
+              </Button>
             </View>
           }
         />
@@ -295,7 +402,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerTitle: {
@@ -305,6 +412,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
   },
   markAllBtn: {
     flexDirection: 'row',
@@ -331,6 +439,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 10,
   },
   segmentBtnActive: {
@@ -342,15 +451,15 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   convoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
   },
   unreadDot: {
     position: 'absolute',
@@ -364,16 +473,18 @@ const styles = StyleSheet.create({
   },
   convoHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 4,
   },
   convoTitle: {
     fontSize: 15,
     fontWeight: '700',
+    flex: 1,
   },
   convoTime: {
-    fontSize: 11,
+    fontSize: 12,
+    marginLeft: 8,
   },
   convoLast: {
     fontSize: 13,
@@ -381,10 +492,10 @@ const styles = StyleSheet.create({
   activityRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
   },
   actBadge: {
     position: 'absolute',
@@ -404,11 +515,36 @@ const styles = StyleSheet.create({
   },
   actTime: {
     fontSize: 11,
-    marginTop: 2,
+    marginTop: 4,
   },
   actThumb: {
-    width: 40,
-    height: 48,
+    width: 44,
+    height: 56,
     borderRadius: 6,
+  },
+  emptyInboxBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 64,
+    paddingHorizontal: 32,
+  },
+  emptyIconCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  emptyInboxTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  emptyInboxDesc: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
   },
 });

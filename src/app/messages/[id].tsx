@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   StatusBar,
   FlatList,
   StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -16,7 +17,6 @@ import { useLocalSearchParams, router } from 'expo-router';
 import {
   ArrowLeft,
   Send,
-  Mic,
   Image as ImageIcon,
   Play,
   Pause,
@@ -26,20 +26,21 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { Avatar } from '../../components/ui/Avatar';
-import { messages as seedMessages, groupMessages, conversations } from '../../data/inbox';
 import { getUser } from '../../data/users';
-import { resolveAsset } from '../../data/assets';
 import { Message } from '../../types';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
 
 export default function ChatScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const convo = conversations.find((c) => c.id === id) ?? conversations[0];
-  const otherUserId = convo.userIds.find((uid) => uid !== 'me') ?? convo.userIds[0];
-  const otherUser = getUser(otherUserId);
+  const params = useLocalSearchParams<{
+    id: string;
+    targetUserId?: string;
+    targetUserName?: string;
+    targetUserAvatar?: string;
+  }>();
 
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const { toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -47,26 +48,111 @@ export default function ChatScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
 
-  const [text, setText] = useState('');
-  const [chatMessages, setChatMessages] = useState<Message[]>(() => {
-    const list = convo.id === 'cv2' ? groupMessages : seedMessages;
-    return list;
+  const flatListRef = useRef<FlatList>(null);
+  const targetId = params.targetUserId || params.id || 'c1';
+  const fallbackUser = getUser(targetId);
+
+  const [peerUser, setPeerUser] = useState<any>({
+    id: targetId,
+    name: params.targetUserName || fallbackUser?.name || 'User',
+    username: fallbackUser?.username || 'user',
+    avatar: params.targetUserAvatar || fallbackUser?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
   });
+
+  const [text, setText] = useState('');
+  const [chatMessages, setChatMessages] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
 
-  const handleSend = () => {
-    if (!text.trim()) return;
+  // Fetch target user profile if not fully loaded
+  useEffect(() => {
+    if (!targetId || targetId === 'c1') return;
+    api.getUserProfile(targetId)
+      .then((profile: any) => {
+        if (profile) {
+          setPeerUser((prev: any) => ({
+            ...prev,
+            id: profile.id,
+            name: profile.name || prev.name,
+            username: profile.username || prev.username,
+            avatar: profile.avatar || prev.avatar,
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [targetId]);
+
+  // Load chat messages from backend
+  const loadChat = useCallback(async () => {
+    if (!targetId) return;
+    try {
+      const res = await api.getMessages(targetId);
+      if (res?.messages) {
+        setChatMessages(res.messages);
+      }
+      if (res?.peer) {
+        setPeerUser((prev: any) => ({
+          ...prev,
+          id: res.peer.id,
+          name: res.peer.name || prev.name,
+          username: res.peer.username || prev.username,
+          avatar: res.peer.avatar || prev.avatar,
+        }));
+      }
+    } catch {
+      // Fallback empty list
+      setChatMessages([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [targetId]);
+
+  useEffect(() => {
+    setLoading(true);
+    loadChat();
+  }, [loadChat]);
+
+  const handleSend = async () => {
+    const trimmed = text.trim();
+    if (!trimmed || sending) return;
+
+    const tempId = `m_${Date.now()}`;
     const newMsg: Message = {
-      id: `m_${Date.now()}`,
-      conversationId: convo.id,
+      id: tempId,
+      conversationId: targetId,
       userId: 'me',
-      text: text.trim(),
+      text: trimmed,
       time: 'Just now',
       mine: true,
     };
+
     setChatMessages((prev) => [...prev, newMsg]);
     setText('');
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+
+    // Scroll to bottom
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
+
+    setSending(true);
+    try {
+      const res = await api.sendMessage({
+        receiverId: peerUser.id || targetId,
+        text: trimmed,
+      });
+      if (res?.id) {
+        setChatMessages((prev) =>
+          prev.map((m) => (m.id === tempId ? { ...m, id: res.id, time: res.time } : m))
+        );
+      }
+    } catch (err: any) {
+      console.warn('Failed sending message:', err?.message || err);
+      toast('Failed to send message');
+    } finally {
+      setSending(false);
+    }
   };
 
   const handlePickPhoto = async () => {
@@ -77,16 +163,27 @@ export default function ChatScreen() {
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
+      const uri = result.assets[0].uri;
+      const tempId = `m_${Date.now()}`;
       const newMsg: Message = {
-        id: `m_${Date.now()}`,
-        conversationId: convo.id,
+        id: tempId,
+        conversationId: targetId,
         userId: 'me',
-        imageUrl: result.assets[0].uri,
+        imageUrl: uri,
         time: 'Just now',
         mine: true,
       };
       setChatMessages((prev) => [...prev, newMsg]);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+
+      try {
+        await api.sendMessage({
+          receiverId: peerUser.id || targetId,
+          imageUrl: uri,
+        });
+      } catch {
+        toast('Failed to upload image');
+      }
     }
   };
 
@@ -94,7 +191,7 @@ export default function ChatScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     const voiceMsg: Message = {
       id: `m_${Date.now()}`,
-      conversationId: convo.id,
+      conversationId: targetId,
       userId: 'me',
       audioUrl: 'mock_audio.m4a',
       audioDuration: 8,
@@ -119,18 +216,26 @@ export default function ChatScreen() {
         </Pressable>
 
         <Pressable
-          onPress={() => router.push(`/user/${otherUser.id}` as any)}
+          onPress={() => {
+            if (peerUser.id) {
+              router.push(`/user/${peerUser.id}`);
+            }
+          }}
           style={styles.headerUser}
         >
-          <Avatar src={otherUser.avatar} size={36} />
+          <Avatar src={peerUser.avatar} size={36} />
           <View>
-            <Text style={[styles.headerName, { color: colors.ink }]}>{otherUser.name}</Text>
-            <Text style={[styles.headerStatus, { color: colors.muted }]}>Online</Text>
+            <Text style={[styles.headerName, { color: colors.ink }]} numberOfLines={1}>
+              {peerUser.name}
+            </Text>
+            <Text style={[styles.headerStatus, { color: colors.muted }]}>
+              @{peerUser.username}
+            </Text>
           </View>
         </Pressable>
 
         <View style={styles.headerActions}>
-          <Pressable onPress={() => toast('Calling...')} style={styles.actionBtn}>
+          <Pressable onPress={() => toast('Audio calling...')} style={styles.actionBtn}>
             <Phone size={20} color={colors.ink} />
           </Pressable>
           <Pressable onPress={() => toast('Starting video call...')} style={styles.actionBtn}>
@@ -144,131 +249,159 @@ export default function ChatScreen() {
         style={{ flex: 1 }}
       >
         {/* Messages List */}
-        <FlatList
-          data={chatMessages}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.messagesList}
-          renderItem={({ item }) => {
-            const isMine = item.mine;
+        {loading ? (
+          <View style={styles.centerLoading}>
+            <ActivityIndicator size="large" color={colors.brand} />
+          </View>
+        ) : (
+          <FlatList
+            ref={flatListRef}
+            data={chatMessages}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.messagesList}
+            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
+            renderItem={({ item }) => {
+              const isMine = item.mine;
 
-            return (
-              <View
-                style={[
-                  styles.msgRow,
-                  isMine ? styles.msgRowMine : styles.msgRowOther,
-                ]}
-              >
-                {!isMine && <Avatar src={otherUser.avatar} size={28} />}
-
+              return (
                 <View
                   style={[
-                    styles.bubble,
-                    isMine
-                      ? [styles.bubbleMine, { backgroundColor: colors.brand }]
-                      : [styles.bubbleOther, { backgroundColor: colors.surface2 }],
+                    styles.msgRow,
+                    isMine ? styles.msgRowMine : styles.msgRowOther,
                   ]}
                 >
-                  {/* Text Message */}
-                  {item.text ? (
-                    <Text
-                      style={[
-                        styles.msgText,
-                        { color: isMine ? '#ffffff' : colors.ink },
-                      ]}
-                    >
-                      {item.text}
-                    </Text>
-                  ) : null}
+                  {!isMine && <Avatar src={peerUser.avatar} size={28} />}
 
-                  {/* Image Message */}
-                  {item.imageUrl ? (
-                    <Image
-                      source={{ uri: item.imageUrl }}
-                      style={styles.msgImage}
-                      contentFit="cover"
-                    />
-                  ) : null}
-
-                  {/* Voice Note */}
-                  {item.audioDuration ? (
-                    <View style={styles.voiceNoteWrap}>
-                      <Pressable
-                        onPress={() => togglePlayVoice(item.id)}
-                        style={[
-                          styles.voicePlayBtn,
-                          { backgroundColor: isMine ? 'rgba(255,255,255,0.25)' : colors.surface },
-                        ]}
-                      >
-                        {playingVoiceId === item.id ? (
-                          <Pause size={14} color={isMine ? '#ffffff' : colors.ink} fill={isMine ? '#ffffff' : colors.ink} />
-                        ) : (
-                          <Play size={14} color={isMine ? '#ffffff' : colors.ink} fill={isMine ? '#ffffff' : colors.ink} style={{ marginLeft: 2 }} />
-                        )}
-                      </Pressable>
-                      <View style={styles.waveformRow}>
-                        {[16, 24, 12, 28, 20, 14, 26, 18, 22, 10, 24].map((h, i) => (
-                          <View
-                            key={i}
-                            style={[
-                              styles.waveBar,
-                              {
-                                height: h,
-                                backgroundColor: isMine ? '#ffffff' : colors.brand,
-                                opacity: playingVoiceId === item.id && i < 6 ? 1 : 0.6,
-                              },
-                            ]}
-                          />
-                        ))}
-                      </View>
-                      <Text
-                        style={[
-                          styles.voiceDuration,
-                          { color: isMine ? '#ffffff' : colors.muted },
-                        ]}
-                      >
-                        0:0{item.audioDuration}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  <Text
+                  <View
                     style={[
-                      styles.msgTime,
-                      { color: isMine ? 'rgba(255, 255, 255, 0.7)' : colors.muted },
+                      styles.bubble,
+                      isMine
+                        ? [styles.bubbleMine, { backgroundColor: colors.brand }]
+                        : [styles.bubbleOther, { backgroundColor: colors.surface2 }],
                     ]}
                   >
-                    {item.time}
-                  </Text>
+                    {/* Text Message */}
+                    {item.text ? (
+                      <Text
+                        style={[
+                          styles.msgText,
+                          { color: isMine ? '#ffffff' : colors.ink },
+                        ]}
+                      >
+                        {item.text}
+                      </Text>
+                    ) : null}
+
+                    {/* Image Message */}
+                    {item.imageUrl ? (
+                      <Image
+                        source={{ uri: item.imageUrl }}
+                        style={styles.msgImage}
+                        contentFit="cover"
+                      />
+                    ) : null}
+
+                    {/* Voice Message */}
+                    {item.audioUrl ? (
+                      <Pressable
+                        onPress={() => togglePlayVoice(item.id)}
+                        style={styles.voiceNoteRow}
+                      >
+                        <View style={[styles.playBtn, { backgroundColor: isMine ? '#ffffff' : colors.brand }]}>
+                          {playingVoiceId === item.id ? (
+                            <Pause size={12} color={isMine ? colors.brand : '#ffffff'} fill={isMine ? colors.brand : '#ffffff'} />
+                          ) : (
+                            <Play size={12} color={isMine ? colors.brand : '#ffffff'} fill={isMine ? colors.brand : '#ffffff'} />
+                          )}
+                        </View>
+                        <View style={styles.voiceWave}>
+                          {[12, 22, 16, 28, 14, 26, 18, 10, 24, 16].map((h, i) => (
+                            <View
+                              key={i}
+                              style={[
+                                styles.waveBar,
+                                {
+                                  height: h,
+                                  backgroundColor: isMine ? 'rgba(255,255,255,0.7)' : colors.ink,
+                                },
+                              ]}
+                            />
+                          ))}
+                        </View>
+                        <Text style={[styles.voiceDuration, { color: isMine ? '#ffffff' : colors.muted }]}>
+                          0:08
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    <Text
+                      style={[
+                        styles.msgTime,
+                        { color: isMine ? 'rgba(255,255,255,0.6)' : colors.muted },
+                      ]}
+                    >
+                      {item.time || 'Just now'}
+                    </Text>
+                  </View>
                 </View>
+              );
+            }}
+            ListEmptyComponent={
+              <View style={styles.emptyChatBox}>
+                <Avatar src={peerUser.avatar} size={72} />
+                <Text style={[styles.emptyChatName, { color: colors.ink }]}>
+                  {peerUser.name}
+                </Text>
+                <Text style={[styles.emptyChatHandle, { color: colors.muted }]}>
+                  @{peerUser.username}
+                </Text>
+                <Text style={[styles.emptyChatPrompt, { color: colors.muted }]}>
+                  Say hello to {peerUser.name}! Direct messages are private between the two of you.
+                </Text>
               </View>
-            );
-          }}
-        />
+            }
+          />
+        )}
 
         {/* Input Bar */}
-        <View style={[styles.inputBar, { backgroundColor: colors.surface, borderTopColor: colors.line }]}>
-          <Pressable onPress={handlePickPhoto} style={styles.iconBtn}>
+        <View
+          style={[
+            styles.inputBar,
+            {
+              backgroundColor: colors.bg,
+              borderTopColor: colors.line,
+              paddingBottom: Math.max(insets.bottom, 8),
+            },
+          ]}
+        >
+          <Pressable onPress={handlePickPhoto} style={styles.toolBtn}>
             <ImageIcon size={22} color={colors.muted} />
           </Pressable>
 
           <TextInput
-            placeholder="Type a message..."
+            placeholder="Send a message..."
             placeholderTextColor={colors.muted}
             value={text}
             onChangeText={setText}
-            style={[styles.input, { color: colors.ink, backgroundColor: colors.surface2 }]}
+            style={[
+              styles.textInput,
+              { backgroundColor: colors.surface2, color: colors.ink },
+            ]}
+            multiline
+            maxLength={1000}
           />
 
-          {text.trim().length > 0 ? (
+          {text.trim() ? (
             <Pressable
               onPress={handleSend}
+              disabled={sending}
               style={[styles.sendBtn, { backgroundColor: colors.brand }]}
             >
               <Send size={16} color="#ffffff" />
             </Pressable>
           ) : (
-            <Pressable onPress={handleRecordVoiceNote} style={styles.iconBtn}>
-              <Mic size={22} color={colors.brand} />
+            <Pressable onPress={handleRecordVoiceNote} style={styles.toolBtn}>
+              <Play size={20} color={colors.muted} />
             </Pressable>
           )}
         </View>
@@ -284,13 +417,14 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
   },
   backBtn: {
     padding: 6,
-    marginRight: 6,
+    marginRight: 4,
   },
   headerUser: {
     flex: 1,
@@ -303,20 +437,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   headerStatus: {
-    fontSize: 11,
+    fontSize: 12,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 14,
   },
   actionBtn: {
-    padding: 6,
+    padding: 4,
+  },
+  centerLoading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   messagesList: {
     paddingHorizontal: 16,
     paddingVertical: 14,
     gap: 12,
+    flexGrow: 1,
   },
   msgRow: {
     flexDirection: 'row',
@@ -331,9 +471,9 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: '75%',
+    borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 18,
   },
   bubbleMine: {
     borderBottomRightRadius: 4,
@@ -345,66 +485,88 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
+  msgTime: {
+    fontSize: 10,
+    marginTop: 4,
+    alignSelf: 'flex-end',
+  },
   msgImage: {
     width: 200,
     height: 150,
     borderRadius: 12,
     marginBottom: 4,
   },
-  voiceNoteWrap: {
+  voiceNoteRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minWidth: 160,
+    paddingVertical: 4,
   },
-  voicePlayBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  playBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  waveformRow: {
+  voiceWave: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    height: 30,
+    height: 28,
   },
   waveBar: {
     width: 3,
-    borderRadius: 1.5,
+    borderRadius: 2,
   },
   voiceDuration: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
-  msgTime: {
-    fontSize: 10,
-    marginTop: 4,
-    alignSelf: 'flex-end',
+  emptyChatBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+    paddingHorizontal: 32,
+  },
+  emptyChatName: {
+    fontSize: 18,
+    fontWeight: '700',
+    marginTop: 12,
+  },
+  emptyChatHandle: {
+    fontSize: 13,
+    marginTop: 2,
+  },
+  emptyChatPrompt: {
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 12,
+    lineHeight: 18,
   },
   inputBar: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
     gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  iconBtn: {
-    padding: 8,
+  toolBtn: {
+    padding: 6,
   },
-  input: {
+  textInput: {
     flex: 1,
-    height: 38,
-    borderRadius: 19,
-    paddingHorizontal: 14,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    maxHeight: 100,
     fontSize: 14,
   },
   sendBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },

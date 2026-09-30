@@ -295,18 +295,24 @@ export class ApiClient {
     if (extraData?.allowDuet !== undefined) parameters.allowDuet = String(extraData.allowDuet);
     if (extraData?.allowStitch !== undefined) parameters.allowStitch = String(extraData.allowStitch);
 
-    // Normalize URI: if iOS Photos asset (ph://) or Android content://, copy to local cache directory first
+    // Normalize URI: copy to local cache directory to ensure ExponentFileSystem and native layers have guaranteed readable permissions
     let uploadUri = fileUri;
     const ext = kind === 'photo' ? 'jpg' : 'mp4';
-    if (
-      fileUri.startsWith('ph://') ||
-      fileUri.startsWith('content://') ||
-      fileUri.startsWith('assets-library://')
-    ) {
+    const dest = `${FileSystem.cacheDirectory}laughhaus_upload_${Date.now()}.${ext}`;
+    if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
       try {
-        const dest = `${FileSystem.cacheDirectory}laughhaus_upload_${Date.now()}.${ext}`;
+        const dl = await FileSystem.downloadAsync(fileUri, dest);
+        uploadUri = dl.uri;
+      } catch (dlErr) {
+        console.warn('Failed downloading remote media, using original:', dlErr);
+      }
+    } else {
+      try {
         await FileSystem.copyAsync({ from: fileUri, to: dest });
-        uploadUri = dest;
+        const info = await FileSystem.getInfoAsync(dest);
+        if (info.exists) {
+          uploadUri = dest;
+        }
       } catch (copyErr) {
         console.warn('Could not copy file to cache, using original uri:', copyErr);
       }
@@ -424,27 +430,25 @@ export class ApiClient {
 
     onProgress?.(18);
 
-    // 2. Prepare normalized local URI
+    // 2. Prepare normalized local URI inside FileSystem.cacheDirectory (solves Android ExperienceData unreadable path error)
     let uploadUri = fileUri;
+    const dest = `${FileSystem.cacheDirectory}laughhaus_stream_${Date.now()}.mp4`;
     if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
       try {
-        const dest = `${FileSystem.cacheDirectory}laughhaus_stream_remote_${Date.now()}.mp4`;
         const dl = await FileSystem.downloadAsync(fileUri, dest);
         uploadUri = dl.uri;
       } catch (dlErr) {
         console.warn('Failed downloading remote media for upload, using original:', dlErr);
       }
-    } else if (
-      fileUri.startsWith('ph://') ||
-      fileUri.startsWith('content://') ||
-      fileUri.startsWith('assets-library://')
-    ) {
+    } else {
       try {
-        const dest = `${FileSystem.cacheDirectory}laughhaus_stream_${Date.now()}.mp4`;
         await FileSystem.copyAsync({ from: fileUri, to: dest });
-        uploadUri = dest;
+        const info = await FileSystem.getInfoAsync(dest);
+        if (info.exists) {
+          uploadUri = dest;
+        }
       } catch (copyErr) {
-        console.warn('Could not cache video file, using original:', copyErr);
+        console.warn('Could not copy video to cache, using original:', copyErr);
       }
     }
 
@@ -544,6 +548,10 @@ export class ApiClient {
     return updated;
   }
 
+  public async getUserProfile(idOrUsername: string) {
+    return this.request<any>(`/users/${encodeURIComponent(idOrUsername)}`);
+  }
+
   public async getUserVideos(userId: string) {
     return this.request<any[]>(`/users/${userId}/videos`);
   }
@@ -577,6 +585,60 @@ export class ApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  public async getFollowers(userId: string) {
+    return this.request<any[]>(`/users/${encodeURIComponent(userId)}/followers`);
+  }
+
+  public async getFollowing(userId: string) {
+    return this.request<any[]>(`/users/${encodeURIComponent(userId)}/following`);
+  }
+
+  public async getNotifications() {
+    return this.request<any[]>('/notifications');
+  }
+
+  public async markNotificationsRead() {
+    return this.request<{ success: boolean }>('/notifications/mark-read', {
+      method: 'POST',
+    });
+  }
+
+  public async markNotificationRead(id: string) {
+    return this.request<{ success: boolean }>(`/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+    });
+  }
+
+  public async getConversations() {
+    return this.request<any[]>('/messages/conversations');
+  }
+
+  public async getMessages(conversationOrUserId: string) {
+    return this.request<{ conversationId: string; peer: any; messages: any[] }>(
+      `/messages/${encodeURIComponent(conversationOrUserId)}`,
+    );
+  }
+
+  public async sendMessage(data: {
+    receiverId: string;
+    text?: string;
+    imageUrl?: string;
+    audioUrl?: string;
+    audioDuration?: number;
+  }) {
+    return this.request<any>('/messages', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  public async markConversationRead(conversationId: string) {
+    return this.request<{ success: boolean }>(
+      `/messages/${encodeURIComponent(conversationId)}/read`,
+      { method: 'POST' },
+    );
   }
 }
 
