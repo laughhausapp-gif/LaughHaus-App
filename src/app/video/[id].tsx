@@ -98,7 +98,12 @@ export default function VideoDetailScreen() {
               setVideo((prev: any) => (prev ? { ...prev, comments: String(newCount) } : prev));
             }}
             onCommentCountSync={(newCount) => {
-              setVideo((prev: any) => (prev ? { ...prev, comments: String(newCount) } : prev));
+              setVideo((prev: any) => {
+                if (!prev) return prev;
+                const curr = parseInt(String(prev.comments || '0').replace(/,/g, ''), 10) || 0;
+                if (curr === newCount) return prev;
+                return { ...prev, comments: String(newCount) };
+              });
             }}
           />
           <ShareSheet

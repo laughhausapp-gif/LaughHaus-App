@@ -385,10 +385,19 @@ export default function HomeScreen() {
               );
             }}
             onCommentCountSync={(newCount) => {
-              setActiveVideo((prev) => (prev ? { ...prev, comments: String(newCount) } : prev));
-              setLiveVideos((prev) =>
-                prev.map((v) => (v.id === activeVideo.id ? { ...v, comments: String(newCount) } : v))
-              );
+              setActiveVideo((prev) => {
+                if (!prev) return prev;
+                const curr = parseInt(String(prev.comments || '0').replace(/,/g, ''), 10) || 0;
+                if (curr === newCount) return prev;
+                return { ...prev, comments: String(newCount) };
+              });
+              setLiveVideos((prev) => {
+                const target = prev.find((v) => v.id === activeVideo.id);
+                if (!target) return prev;
+                const curr = parseInt(String(target.comments || '0').replace(/,/g, ''), 10) || 0;
+                if (curr === newCount) return prev;
+                return prev.map((v) => (v.id === activeVideo.id ? { ...v, comments: String(newCount) } : v));
+              });
             }}
           />
           <ShareSheet

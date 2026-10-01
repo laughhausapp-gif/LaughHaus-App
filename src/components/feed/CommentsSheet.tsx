@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   Platform,
   Dimensions,
   Keyboard,
+  ActivityIndicator,
 } from 'react-native';
 import { Heart, Send, Pin } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -53,6 +54,20 @@ export function CommentsSheet({
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [loading, setLoading] = useState(false);
+
+  const onCommentCountSyncRef = useRef(onCommentCountSync);
+  useEffect(() => {
+    onCommentCountSyncRef.current = onCommentCountSync;
+  }, [onCommentCountSync]);
+
+  const onCommentAddedRef = useRef(onCommentAdded);
+  useEffect(() => {
+    onCommentAddedRef.current = onCommentAdded;
+  }, [onCommentAdded]);
+
+  const prevVideoIdRef = useRef<string | undefined>(undefined);
+  const lastSyncedCountRef = useRef<number | null>(null);
 
   // Track keyboard height on Android to prevent input from being obscured
   useEffect(() => {
@@ -80,11 +95,21 @@ export function CommentsSheet({
       setDraft('');
       setReplyTo(null);
       setKeyboardHeight(0);
+      setLoading(false);
       return;
     }
-    // Reset list immediately so comments from another video never bleed over
-    setList([]);
-    if (!videoId) return;
+
+    if (prevVideoIdRef.current !== videoId) {
+      setList([]);
+      lastSyncedCountRef.current = null;
+      prevVideoIdRef.current = videoId;
+      setLoading(true);
+    }
+
+    if (!videoId) {
+      setLoading(false);
+      return;
+    }
 
     let isCurrent = true;
     api.getComments(videoId)
@@ -116,19 +141,25 @@ export function CommentsSheet({
           });
           setList(formatted);
           const totalCount = formatted.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
-          onCommentCountSync?.(totalCount);
+          if (lastSyncedCountRef.current !== totalCount) {
+            lastSyncedCountRef.current = totalCount;
+            onCommentCountSyncRef.current?.(totalCount);
+          }
         } else {
           setList([]);
         }
       })
       .catch(() => {
         if (isCurrent) setList([]);
+      })
+      .finally(() => {
+        if (isCurrent) setLoading(false);
       });
 
     return () => {
       isCurrent = false;
     };
-  }, [open, videoId, onCommentCountSync]);
+  }, [open, videoId]);
 
   const startReply = (target: ReplyTarget) => {
     guard(() => {
@@ -186,8 +217,9 @@ export function CommentsSheet({
       setReplyTo(null);
       const totalBefore = list.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
       const newTotal = totalBefore + 1;
-      onCommentAdded?.(newTotal);
-      onCommentCountSync?.(newTotal);
+      lastSyncedCountRef.current = newTotal;
+      onCommentAddedRef.current?.(newTotal);
+      onCommentCountSyncRef.current?.(newTotal);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     });
   };
@@ -234,11 +266,17 @@ export function CommentsSheet({
               flexGrow: list.length === 0 ? 1 : undefined,
             }}
             ListEmptyComponent={
-              <View style={styles.emptyCommentsBox}>
-                <Text style={[styles.emptyCommentsText, { color: colors.muted }]}>
-                  No comments yet. Say something nice!
-                </Text>
-              </View>
+              loading ? (
+                <View style={[styles.emptyCommentsBox, { justifyContent: 'center' }]}>
+                  <ActivityIndicator size="small" color={colors.brand} />
+                </View>
+              ) : (
+                <View style={styles.emptyCommentsBox}>
+                  <Text style={[styles.emptyCommentsText, { color: colors.muted }]}>
+                    No comments yet. Say something nice!
+                  </Text>
+                </View>
+              )
             }
             renderItem={({ item }) => {
               const commentUser = item.userId === 'me' ? currentUser : getUser(item.userId);
