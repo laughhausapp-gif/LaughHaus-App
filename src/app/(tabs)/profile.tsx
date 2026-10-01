@@ -11,6 +11,7 @@ import {
   StatusBar,
   ActivityIndicator,
   Alert,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -127,6 +128,35 @@ export default function ProfileScreen() {
       refreshProfile();
     }, [fetchUserVideos, refreshProfile])
   );
+
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        refreshProfile(),
+        currentUserId
+          ? api.getUserVideos(currentUserId).then((data) => {
+              if (Array.isArray(data)) {
+                data.forEach((v) => formatBackendVideo(v));
+                setUserVideos(data);
+              }
+            })
+          : Promise.resolve(),
+      ]);
+    } catch {}
+    setRefreshing(false);
+  };
+
+  const formatDuration = (dur: any) => {
+    if (dur === undefined || dur === null) return null;
+    const num = typeof dur === 'number' ? dur : parseFloat(String(dur));
+    if (isNaN(num) || num <= 0) return null;
+    const mins = Math.floor(num / 60);
+    const secs = Math.floor(num % 60);
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  };
 
   const confirmDeleteVideo = (videoId: string) => {
     Alert.alert(
@@ -293,6 +323,14 @@ export default function ProfileScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 40 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.brand}
+            colors={[colors.brand]}
+          />
+        }
       >
         {/* Profile Hero Info */}
         <View style={styles.profileHero}>
@@ -588,11 +626,15 @@ export default function ProfileScreen() {
                 />
 
                 {/* Duration Badge on Top Right */}
-                {video.duration ? (
-                  <View style={styles.durationBadge}>
-                    <Text style={styles.durationText}>{video.duration}</Text>
-                  </View>
-                ) : null}
+                {(() => {
+                  const formattedDur = formatDuration(video.duration);
+                  if (!formattedDur) return null;
+                  return (
+                    <View style={styles.durationBadge}>
+                      <Text style={styles.durationText}>{formattedDur}</Text>
+                    </View>
+                  );
+                })()}
 
                 {/* Views Count on Bottom Left */}
                 <View style={styles.viewsOverlay}>

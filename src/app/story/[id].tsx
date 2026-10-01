@@ -90,14 +90,17 @@ function formatStoryTime(dateVal?: any): string {
 export default function StoryViewerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const fallbackUser = getUser(id ?? 'u1');
-  const { toast } = useApp();
+  const { toast, user: authUser } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
 
-  const [targetUser, setTargetUser] = useState<any>(fallbackUser);
+  const effectiveId = (id === 'me' && authUser?.id) ? authUser.id : (id ?? 'u1');
+  const [targetUser, setTargetUser] = useState<any>(
+    (id === 'me' || id === authUser?.id) && authUser ? authUser : fallbackUser
+  );
   const [stories, setStories] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [storyIndex, setStoryIndex] = useState(0);
@@ -108,20 +111,24 @@ export default function StoryViewerScreen() {
 
   // Load user profile and live stories
   useEffect(() => {
-    if (!id) return;
+    if (!effectiveId) return;
     let isMounted = true;
 
     // 1. Fetch user profile
-    api.getUserProfile(id)
-      .then((p: any) => {
-        if (p && isMounted) {
-          setTargetUser(p);
-        }
-      })
-      .catch(() => {});
+    if ((effectiveId === authUser?.id || id === 'me') && authUser) {
+      setTargetUser(authUser);
+    } else {
+      api.getUserProfile(effectiveId)
+        .then((p: any) => {
+          if (p && isMounted) {
+            setTargetUser(p);
+          }
+        })
+        .catch(() => {});
+    }
 
     // 2. Fetch user's active stories
-    api.getUserStories(id)
+    api.getUserStories(effectiveId)
       .then((list: any[]) => {
         if (isMounted) {
           if (Array.isArray(list) && list.length > 0) {
@@ -144,7 +151,7 @@ export default function StoryViewerScreen() {
     return () => {
       isMounted = false;
     };
-  }, [id]);
+  }, [effectiveId, authUser]);
 
   const currentStory = stories[storyIndex] ?? stories[0];
 

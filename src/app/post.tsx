@@ -110,6 +110,8 @@ export default function PostCreateScreen() {
     filter?: string;
     effect?: string;
     trim?: string;
+    texts?: string;
+    adjustments?: string;
   }>();
 
   const isDetectedPhoto =
@@ -127,6 +129,20 @@ export default function PostCreateScreen() {
     } catch {}
   }
 
+  let parsedTexts: any[] = [];
+  if (params.texts) {
+    try {
+      parsedTexts = JSON.parse(params.texts);
+    } catch {}
+  }
+
+  let parsedAdjust = defaultEdit.adjust;
+  if (params.adjustments) {
+    try {
+      parsedAdjust = { ...defaultEdit.adjust, ...JSON.parse(params.adjustments) };
+    } catch {}
+  }
+
   const media: EditedMedia = {
     src: params.src || '',
     kind: isDetectedPhoto ? 'photo' : (params.kind || 'video'),
@@ -135,6 +151,8 @@ export default function PostCreateScreen() {
       filter: params.filter || 'Original',
       effect: (params.effect as EffectId) || 'none',
       trim: parsedTrim,
+      texts: parsedTexts,
+      adjust: parsedAdjust,
     },
   };
 

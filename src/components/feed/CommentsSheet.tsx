@@ -6,7 +6,6 @@ import {
   Pressable,
   FlatList,
   StyleSheet,
-  KeyboardAvoidingView,
   Platform,
   Dimensions,
   Keyboard,
@@ -27,6 +26,7 @@ interface CommentsSheetProps {
   onClose: () => void;
   count: string;
   videoId?: string;
+  onCommentAdded?: (newCount: number) => void;
 }
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -36,7 +36,7 @@ interface ReplyTarget {
   username: string;
 }
 
-export function CommentsSheet({ open, onClose, count, videoId }: CommentsSheetProps) {
+export function CommentsSheet({ open, onClose, count, videoId, onCommentAdded }: CommentsSheetProps) {
   const { colors } = useTheme();
   const { t } = usePreferences();
   const { guard, user: authUser } = useApp();
@@ -174,6 +174,7 @@ export function CommentsSheet({ open, onClose, count, videoId }: CommentsSheetPr
 
       setDraft('');
       setReplyTo(null);
+      onCommentAdded?.(list.length + 1);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     });
   };
@@ -203,14 +204,10 @@ export function CommentsSheet({ open, onClose, count, videoId }: CommentsSheetPr
       title={`${count} ${t('comments.title') || 'comments'}`}
       height={Math.round(SCREEN_HEIGHT * 0.72)}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
-        <View style={{ flex: 1, paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }}>
-          <FlatList
-            data={list}
-            style={{ flex: 1 }}
+      <View style={{ flex: 1, paddingBottom: keyboardHeight }}>
+        <FlatList
+          data={list}
+          style={{ flex: 1 }}
             keyboardShouldPersistTaps="handled"
             keyExtractor={(item) => item.id}
             contentContainerStyle={{
@@ -355,8 +352,7 @@ export function CommentsSheet({ open, onClose, count, videoId }: CommentsSheetPr
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
-    </BottomSheet>
+      </BottomSheet>
   );
 }
 

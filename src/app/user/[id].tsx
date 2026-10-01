@@ -10,6 +10,7 @@ import {
   StatusBar,
   Linking,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -85,6 +86,33 @@ export default function UserProfileScreen() {
       .finally(() => setLoadingVideos(false));
   }, [liveUser?.id, id]);
 
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = async () => {
+    const targetId = liveUser?.id || id;
+    if (!targetId) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        api.getUserProfile(id).then((profile: any) => {
+          if (profile) {
+            setLiveUser(profile);
+            setIsFollowing(Boolean(profile.isFollowing));
+            setFollowersCount(profile.followersCount ?? 0);
+            setFollowingCount(profile.followingCount ?? 0);
+            setLikesCount(profile.likesCount ?? 0);
+          }
+        }),
+        api.getUserVideos(targetId).then((data) => {
+          if (Array.isArray(data)) {
+            setFetchedVideos(data);
+          }
+        }),
+      ]);
+    } catch {}
+    setRefreshing(false);
+  };
+
   const displayUser = {
     id: liveUser?.id || fallbackUser.id || id,
     name: liveUser?.name || fallbackUser.name || 'User',
@@ -155,7 +183,18 @@ export default function UserProfileScreen() {
         </Pressable>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 40 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.brand}
+            colors={[colors.brand]}
+          />
+        }
+      >
         {/* Profile Card */}
         <View style={styles.profileHero}>
           <Avatar src={displayUser.avatar} size={88} ring={displayUser.hasStory ? 'story' : 'none'} />

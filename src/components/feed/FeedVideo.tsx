@@ -65,6 +65,7 @@ export function FeedVideo({
   const [isPlaying, setIsPlaying] = useState(isActive);
   const [liked, setLiked] = useState(video.isLiked ?? false);
   const [likesCount, setLikesCount] = useState<number>(parseCount(video.likes));
+  const [commentsCount, setCommentsCount] = useState<number>(parseCount(video.comments));
   const [saved, setSaved] = useState(video.isSaved ?? false);
   const [savedCount, setSavedCount] = useState<number>(parseCount(video.saves));
   const [reposted, setReposted] = useState(false);
@@ -75,10 +76,13 @@ export function FeedVideo({
   useEffect(() => {
     setLiked(video.isLiked ?? false);
     setLikesCount(parseCount(video.likes));
+    setCommentsCount(parseCount(video.comments));
     setSaved(video.isSaved ?? false);
     setSavedCount(parseCount(video.saves));
+    setReposted(false);
     setRepostsCount(parseCount(video.reposts));
-  }, [video.id, video.likes, video.saves, video.reposts, video.isLiked, video.isSaved]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [video.id]);
 
   // Filter overlay calculation
   let filterOverlayColor: string | null = null;
@@ -275,8 +279,15 @@ export function FeedVideo({
       const nextLiked = !liked;
       setLiked(nextLiked);
       setLikesCount((c) => Math.max(0, nextLiked ? c + 1 : c - 1));
-      api.toggleLike(video.id).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      api.toggleLike(video.id).then((res) => {
+        if (typeof res?.likesCount === 'number') {
+          setLikesCount(res.likesCount);
+        }
+        if (typeof res?.liked === 'boolean') {
+          setLiked(res.liked);
+        }
+      }).catch(() => {});
     });
   };
 
@@ -430,7 +441,13 @@ export function FeedVideo({
         {/* Comments Button */}
         <Pressable onPress={onComments} style={styles.actionBtn}>
           <MessageCircle size={28} color="#ffffff" strokeWidth={1.9} />
-          <Text style={styles.actionText}>{video.comments}</Text>
+          <Text style={styles.actionText}>
+            {commentsCount > 0
+              ? commentsCount >= 1000
+                ? `${(commentsCount / 1000).toFixed(1)}K`
+                : commentsCount.toString()
+              : '0'}
+          </Text>
         </Pressable>
 
         {/* Repost Button */}

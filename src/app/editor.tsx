@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   Dimensions,
   Platform,
   StatusBar,
+  Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -169,6 +170,27 @@ export default function EditorScreen() {
     } catch {}
   };
 
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+      }
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+      }
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
   const next = () => {
     setIsPaused(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -194,6 +216,8 @@ export default function EditorScreen() {
         filter: api.edit.filter,
         effect: api.edit.effect,
         trim: clipTrim ? JSON.stringify(clipTrim) : undefined,
+        texts: api.edit.texts && api.edit.texts.length > 0 ? JSON.stringify(api.edit.texts) : undefined,
+        adjustments: api.edit.adjust ? JSON.stringify(api.edit.adjust) : undefined,
       },
     });
   };
@@ -338,7 +362,17 @@ export default function EditorScreen() {
       </View>
 
       {/* Bottom Timeline & Tools Area */}
-      <View style={[styles.bottomSection, { paddingBottom: insets.bottom + 12 }]}>
+      <View
+        style={[
+          styles.bottomSection,
+          {
+            paddingBottom:
+              keyboardHeight > 0
+                ? keyboardHeight + 8
+                : insets.bottom + 12,
+          },
+        ]}
+      >
         {/* Timeline Clips */}
         <ScrollView
           horizontal
@@ -426,18 +460,66 @@ export default function EditorScreen() {
                 </Text>
               </View>
 
-              {/* Visual Trim Bar */}
-              <View style={styles.trimBarContainer}>
+              {/* Quick Presets Row */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+              >
+                {[
+                  { label: 'Full clip', get: (sec: number) => [0, sec] },
+                  { label: 'First 15s', get: (sec: number) => [0, Math.min(15, sec)] },
+                  { label: 'First 30s', get: (sec: number) => [0, Math.min(30, sec)] },
+                  { label: 'First 60s', get: (sec: number) => [0, Math.min(60, sec)] },
+                  { label: 'Last 15s', get: (sec: number) => [Math.max(0, Number((sec - 15).toFixed(1))), sec] },
+                ].map((preset) => (
+                  <Pressable
+                    key={preset.label}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                      const [s, e] = preset.get(clip.seconds);
+                      setTrim({ ...trim, [clip.id]: [s, e] });
+                    }}
+                    style={styles.trimPresetPill}
+                  >
+                    <Text style={styles.trimPresetPillText}>{preset.label}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              {/* Visual Trim Bar with interactive touch seek */}
+              <Pressable
+                onPress={(e) => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  const trackWidth = Dimensions.get('window').width - 64;
+                  const tapX = Math.max(0, Math.min(e.nativeEvent.locationX, trackWidth));
+                  const tapPercent = tapX / trackWidth;
+                  const tapTime = Math.round(tapPercent * clip.seconds * 10) / 10;
+                  const midPoint = (range[0] + range[1]) / 2;
+                  if (tapTime < midPoint) {
+                    setTrim({
+                      ...trim,
+                      [clip.id]: [Math.min(tapTime, Math.max(0, range[1] - 0.5)), range[1]],
+                    });
+                  } else {
+                    setTrim({
+                      ...trim,
+                      [clip.id]: [range[0], Math.max(tapTime, Math.min(clip.seconds, range[0] + 0.5))],
+                    });
+                  }
+                }}
+                style={styles.trimBarContainer}
+              >
                 <View
                   style={[
                     styles.trimBarActive,
                     {
                       left: `${clip.seconds > 0 ? (range[0] / clip.seconds) * 100 : 0}%`,
-                      width: `${clip.seconds > 0 ? Math.max(4, ((range[1] - range[0]) / clip.seconds) * 100) : 100}%`,
+                      width: `${clip.seconds > 0 ? Math.max(6, ((range[1] - range[0]) / clip.seconds) * 100) : 100}%`,
                     },
                   ]}
                 />
-              </View>
+              </Pressable>
 
               <View style={styles.trimButtonsRow}>
                 <Pressable
@@ -445,48 +527,48 @@ export default function EditorScreen() {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                     setTrim({
                       ...trim,
-                      [clip.id]: [Math.max(0, Number((range[0] - 0.5).toFixed(1))), range[1]],
+                      [clip.id]: [Math.max(0, Number((range[0] - 1).toFixed(1))), range[1]],
                     });
                   }}
                   style={styles.trimPill}
                 >
-                  <Text style={styles.trimPillText}>-0.5s In</Text>
+                  <Text style={styles.trimPillText}>-1s In</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                     setTrim({
                       ...trim,
-                      [clip.id]: [Math.min(range[1] - 0.5, Number((range[0] + 0.5).toFixed(1))), range[1]],
+                      [clip.id]: [Math.min(range[1] - 0.5, Number((range[0] + 1).toFixed(1))), range[1]],
                     });
                   }}
                   style={styles.trimPill}
                 >
-                  <Text style={styles.trimPillText}>+0.5s In</Text>
+                  <Text style={styles.trimPillText}>+1s In</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                     setTrim({
                       ...trim,
-                      [clip.id]: [range[0], Math.max(range[0] + 0.5, Number((range[1] - 0.5).toFixed(1)))],
+                      [clip.id]: [range[0], Math.max(range[0] + 0.5, Number((range[1] - 1).toFixed(1)))],
                     });
                   }}
                   style={styles.trimPill}
                 >
-                  <Text style={styles.trimPillText}>-0.5s Out</Text>
+                  <Text style={styles.trimPillText}>-1s Out</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                     setTrim({
                       ...trim,
-                      [clip.id]: [range[0], Math.min(clip.seconds, Number((range[1] + 0.5).toFixed(1)))],
+                      [clip.id]: [range[0], Math.min(clip.seconds, Number((range[1] + 1).toFixed(1)))],
                     });
                   }}
                   style={styles.trimPill}
                 >
-                  <Text style={styles.trimPillText}>+0.5s Out</Text>
+                  <Text style={styles.trimPillText}>+1s Out</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => {
@@ -840,10 +922,21 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.65)',
     fontSize: 12,
   },
+  trimPresetPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  trimPresetPillText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '600',
+  },
   trimBarContainer: {
-    height: 6,
+    height: 10,
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    borderRadius: 3,
+    borderRadius: 5,
     overflow: 'hidden',
     position: 'relative',
     marginVertical: 4,
@@ -853,7 +946,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     backgroundColor: '#E51B2B',
-    borderRadius: 3,
+    borderRadius: 5,
   },
   trimButtonsRow: {
     flexDirection: 'row',

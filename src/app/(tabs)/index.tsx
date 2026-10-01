@@ -118,7 +118,7 @@ export default function HomeScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadFeed();
+    await Promise.all([loadFeed(), loadStories()]);
     setRefreshing(false);
   };
 
@@ -181,6 +181,7 @@ export default function HomeScreen() {
             onRefresh={onRefresh}
             tintColor="#FF3045"
             colors={['#FF3045']}
+            progressViewOffset={Platform.OS === 'android' ? topPadding + 110 : 0}
           />
         }
         snapToInterval={feedHeight}
@@ -293,15 +294,20 @@ export default function HomeScreen() {
           {/* User's Own Story */}
           {(() => {
             const myUser = authUser || currentUser;
-            const myStory = liveStories.find(
-              (s) => s.user?.id === myUser?.id || s.user?.username === myUser?.username
-            );
+            const myId = authUser?.id;
+            const myUsername = (authUser?.username || currentUser?.username || '').toLowerCase().replace(/^@/, '');
+            const myStory = liveStories.find((s) => {
+              const sId = s.user?.id;
+              const sUsername = (s.user?.username || '').toLowerCase().replace(/^@/, '');
+              return (myId && sId === myId) || (myUsername && sUsername === myUsername);
+            });
+            const targetStoryUserId = myId || myStory?.user?.id || 'me';
             return (
               <Pressable
                 onPress={() =>
                   guard(() => {
                     if (myStory) {
-                      router.push(`/story/${myUser.id}` as any);
+                      router.push(`/story/${targetStoryUserId}` as any);
                     } else {
                       router.push('/create/story' as any);
                     }
@@ -327,8 +333,12 @@ export default function HomeScreen() {
           {/* Other Users' Stories from live backend */}
           {liveStories
             .filter((s) => {
-              const myUser = authUser || currentUser;
-              return s.user?.id !== myUser?.id && s.user?.username !== myUser?.username;
+              const myId = authUser?.id;
+              const myUsername = (authUser?.username || currentUser?.username || '').toLowerCase().replace(/^@/, '');
+              const sId = s.user?.id;
+              const sUsername = (s.user?.username || '').toLowerCase().replace(/^@/, '');
+              const isMine = (myId && sId === myId) || (myUsername && sUsername === myUsername);
+              return !isMine;
             })
             .map((entry) => (
               <Pressable
@@ -368,6 +378,12 @@ export default function HomeScreen() {
             onClose={() => setCommentsOpen(false)}
             count={activeVideo.comments}
             videoId={activeVideo.id}
+            onCommentAdded={(newCount) => {
+              setActiveVideo((prev) => (prev ? { ...prev, comments: String(newCount) } : prev));
+              setLiveVideos((prev) =>
+                prev.map((v) => (v.id === activeVideo.id ? { ...v, comments: String(newCount) } : v))
+              );
+            }}
           />
           <ShareSheet
             open={shareOpen}
