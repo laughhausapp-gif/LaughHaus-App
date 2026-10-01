@@ -247,13 +247,19 @@ export class ApiClient {
   }
 
   public toggleBookmark(videoId: string) {
-    return this.request<{ bookmarked: boolean }>(`/videos/${videoId}/bookmark`, {
+    return this.request<{ bookmarked: boolean; bookmarksCount?: number }>(`/videos/${videoId}/bookmark`, {
+      method: 'POST',
+    });
+  }
+
+  public toggleRepost(videoId: string) {
+    return this.request<{ reposted: boolean; sharesCount: number }>(`/videos/${videoId}/repost`, {
       method: 'POST',
     });
   }
 
   public toggleFollow(userId: string) {
-    return this.request<{ following: boolean }>(`/users/${userId}/follow`, {
+    return this.request<{ following: boolean; followersCount?: number }>(`/users/${userId}/follow`, {
       method: 'POST',
     });
   }

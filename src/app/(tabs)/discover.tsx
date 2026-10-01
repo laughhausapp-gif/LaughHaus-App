@@ -31,6 +31,7 @@ export default function DiscoverScreen() {
   );
   const [selectedCategory, setSelectedCategory] = useState('Trending');
   const [feedVideos, setFeedVideos] = useState<any[]>([]);
+  const [creators, setCreators] = useState<any[]>([]);
 
   React.useEffect(() => {
     api.getFeed('for_you', 1, 10)
@@ -50,17 +51,36 @@ export default function DiscoverScreen() {
         }
       })
       .catch(() => {});
+
+    api.searchUsers('')
+      .then((users) => {
+        if (users && users.length > 0) {
+          const validUsers = users.filter(
+            (u: any) =>
+              u.id !== 'u1' &&
+              u.id !== 'u2' &&
+              u.id !== 'u3' &&
+              u.username !== 'amarabell' &&
+              u.username !== 'marcus_comedy' &&
+              u.username !== 'elena_dance'
+          );
+          setCreators(validUsers);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const featured = feedVideos[0];
   const featuredCreator = featured?.user;
-  const trendingCreators = Array.from(
-    new Map(
-      feedVideos
-        .filter((v) => v.user)
-        .map((v) => [v.user.id, v.user])
-    ).values()
-  );
+  const trendingCreators = creators.length > 0
+    ? creators
+    : Array.from(
+        new Map(
+          feedVideos
+            .filter((v) => v.user)
+            .map((v) => [v.user.id, v.user])
+        ).values()
+      );
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>

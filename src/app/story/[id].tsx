@@ -67,6 +67,26 @@ function StoryVideoLayer({
   );
 }
 
+function formatStoryTime(dateVal?: any): string {
+  if (!dateVal) return 'Just now';
+  const d = new Date(dateVal);
+  if (isNaN(d.getTime())) return '';
+
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  const diffSec = Math.max(0, Math.floor(diffMs / 1000));
+  const diffMin = Math.floor(diffSec / 60);
+  const diffHour = Math.floor(diffMin / 60);
+
+  if (diffHour >= 1) {
+    return `${diffHour}h ago`;
+  }
+  if (diffMin >= 1) {
+    return `${diffMin}m ago`;
+  }
+  return 'Just now';
+}
+
 export default function StoryViewerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const fallbackUser = getUser(id ?? 'u1');
@@ -277,8 +297,9 @@ export default function StoryViewerScreen() {
             <Avatar src={targetUser?.avatar} size={36} ring="story" />
             <View style={{ flex: 1 }}>
               <Text style={styles.userName}>{targetUser?.name || targetUser?.username}</Text>
-              <Text style={styles.userTime}>
-                {currentStory?.caption ? currentStory.caption : 'Story'}
+              <Text style={styles.userTime} numberOfLines={1}>
+                {formatStoryTime(currentStory?.createdAt)}
+                {currentStory?.caption ? ` · ${currentStory.caption}` : ''}
               </Text>
             </View>
             <Pressable onPress={() => router.back()} style={styles.closeBtn} hitSlop={12}>

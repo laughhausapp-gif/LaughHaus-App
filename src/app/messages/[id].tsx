@@ -32,6 +32,13 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
 import { api } from '../../services/api/client';
 
+function formatMessageTime(val?: any): string {
+  if (!val || val === 'Just now') return 'Just now';
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return String(val);
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
 export default function ChatScreen() {
   const params = useLocalSearchParams<{
     id: string;
@@ -84,12 +91,21 @@ export default function ChatScreen() {
   }, [targetId]);
 
   // Load chat messages from backend
-  const loadChat = useCallback(async () => {
+  const loadChat = useCallback(async (silent = false) => {
     if (!targetId) return;
     try {
       const res = await api.getMessages(targetId);
       if (res?.messages) {
-        setChatMessages(res.messages);
+        setChatMessages((prev) => {
+          if (
+            prev.length === res.messages.length &&
+            prev[prev.length - 1]?.id === res.messages[res.messages.length - 1]?.id &&
+            prev[prev.length - 1]?.text === res.messages[res.messages.length - 1]?.text
+          ) {
+            return prev;
+          }
+          return res.messages;
+        });
       }
       if (res?.peer) {
         setPeerUser((prev: any) => ({
@@ -101,16 +117,19 @@ export default function ChatScreen() {
         }));
       }
     } catch {
-      // Fallback empty list
-      setChatMessages([]);
+      if (!silent) setChatMessages([]);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [targetId]);
 
   useEffect(() => {
     setLoading(true);
-    loadChat();
+    loadChat(false);
+    const interval = setInterval(() => {
+      loadChat(true);
+    }, 2000);
+    return () => clearInterval(interval);
   }, [loadChat]);
 
   const handleSend = async () => {
@@ -340,7 +359,7 @@ export default function ChatScreen() {
                         { color: isMine ? 'rgba(255,255,255,0.6)' : colors.muted },
                       ]}
                     >
-                      {item.time || 'Just now'}
+                      {formatMessageTime(item.time)}
                     </Text>
                   </View>
                 </View>

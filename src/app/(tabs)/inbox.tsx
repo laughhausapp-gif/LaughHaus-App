@@ -32,6 +32,37 @@ import { usePreferences } from '../../contexts/PreferencesContext';
 import { useApp } from '../../contexts/AppContext';
 import { api } from '../../services/api/client';
 
+function formatActivityTimestamp(time?: string): string {
+  if (!time) return 'Just now';
+  const date = new Date(time);
+  if (isNaN(date.getTime())) return String(time);
+
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMins = Math.floor(diffMs / (60 * 1000));
+
+  const timePart = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  // Today
+  const isToday = now.toDateString() === date.toDateString();
+  if (isToday) {
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago · ${timePart}`;
+    return `Today at ${timePart}`;
+  }
+
+  // Yesterday
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (yesterday.toDateString() === date.toDateString()) {
+    return `Yesterday at ${timePart}`;
+  }
+
+  // Older
+  const datePart = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return `${datePart} at ${timePart}`;
+}
+
 export default function InboxScreen() {
   const { colors } = useTheme();
   const { t } = usePreferences();
@@ -351,9 +382,7 @@ export default function InboxScreen() {
                     {item.text || 'interacted with your content'}
                   </Text>
                   <Text style={[styles.actTime, { color: colors.muted }]}>
-                    {item.time
-                      ? new Date(item.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-                      : 'Just now'}
+                    {formatActivityTimestamp(item.time)}
                   </Text>
                 </View>
                 {item.video?.thumbnailUrl && (

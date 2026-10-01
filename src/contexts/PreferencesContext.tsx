@@ -181,7 +181,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const code = country.code.toUpperCase();
     setPrefs((p) => {
       if (!p.autoLanguage) return { ...p, detectedCountry: country.name, detectedCountryCode: code };
-      if (p.language !== language) setAutoChange({ language, country: country.name });
+      if (p.language !== language) {
+        setTimeout(() => setAutoChange({ language, country: country.name }), 0);
+      }
       const next = { ...p, detectedCountry: country.name, detectedCountryCode: code, language };
       AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
       return next;
@@ -192,7 +194,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const language = languageForCountry(iso);
     setPrefs((p) => {
       if (!p.autoLanguage || p.language === language) return p;
-      setAutoChange({ language, country: name });
+      setTimeout(() => setAutoChange({ language, country: name }), 0);
       const next = { ...p, language };
       AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
       return next;

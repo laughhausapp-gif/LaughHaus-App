@@ -81,11 +81,11 @@ export function formatBackendVideo(v: any): Video {
     likes: typeof v.likes === 'number' ? String(v.likes) : (v.likes || String(v.likesCount ?? '0')),
     comments: typeof v.comments === 'number' ? String(v.comments) : (v.comments || String(v.commentsCount ?? '0')),
     reposts: typeof v.shares === 'number' ? String(v.shares) : (v.shares || String(v.sharesCount ?? '0')),
-    saves: '0',
+    saves: typeof v.saves === 'number' ? String(v.saves) : (v.saves || String(v.bookmarksCount ?? v._count?.bookmarks ?? '0')),
     category: 'Comedy',
     views: typeof v.views === 'number' ? String(v.views) : (v.views || String(v.viewsCount ?? '0')),
     isLiked: Boolean(v.isLiked),
-    isSaved: Boolean(v.isBookmarked),
+    isSaved: Boolean(v.isSaved ?? v.isBookmarked),
     kind: isPhoto ? 'photo' : (v.kind || 'video'),
     mediaEdit: v.mediaEdit || undefined,
   };

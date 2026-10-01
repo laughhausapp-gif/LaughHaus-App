@@ -66,9 +66,19 @@ export function FeedVideo({
   const [liked, setLiked] = useState(video.isLiked ?? false);
   const [likesCount, setLikesCount] = useState<number>(parseCount(video.likes));
   const [saved, setSaved] = useState(video.isSaved ?? false);
+  const [savedCount, setSavedCount] = useState<number>(parseCount(video.saves));
   const [reposted, setReposted] = useState(false);
+  const [repostsCount, setRepostsCount] = useState<number>(parseCount(video.reposts));
   const [following, setFollowing] = useState(creator.isFollowing ?? false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
+
+  useEffect(() => {
+    setLiked(video.isLiked ?? false);
+    setLikesCount(parseCount(video.likes));
+    setSaved(video.isSaved ?? false);
+    setSavedCount(parseCount(video.saves));
+    setRepostsCount(parseCount(video.reposts));
+  }, [video.id, video.likes, video.saves, video.reposts, video.isLiked, video.isSaved]);
 
   // Filter overlay calculation
   let filterOverlayColor: string | null = null;
@@ -272,24 +282,31 @@ export function FeedVideo({
 
   const toggleSave = () => {
     guard(() => {
-      setSaved((prev) => {
-        const next = !prev;
-        toast(next ? 'Saved to collections' : 'Removed from collections');
-        return next;
-      });
-      api.toggleBookmark(video.id).catch(() => {});
+      const nextSaved = !saved;
+      setSaved(nextSaved);
+      setSavedCount((c) => Math.max(0, nextSaved ? c + 1 : c - 1));
+      toast(nextSaved ? 'Saved to collections' : 'Removed from collections');
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      api.toggleBookmark(video.id).then((res) => {
+        if (typeof res?.bookmarksCount === 'number') {
+          setSavedCount(res.bookmarksCount);
+        }
+      }).catch(() => {});
     });
   };
 
   const toggleRepost = () => {
     guard(() => {
-      setReposted((prev) => {
-        const next = !prev;
-        toast(next ? 'Reposted to your profile' : 'Repost removed');
-        return next;
-      });
+      const nextReposted = !reposted;
+      setReposted(nextReposted);
+      setRepostsCount((c) => Math.max(0, nextReposted ? c + 1 : c - 1));
+      toast(nextReposted ? 'Reposted to your profile' : 'Repost removed');
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      api.toggleRepost(video.id).then((res) => {
+        if (typeof res?.sharesCount === 'number') {
+          setRepostsCount(res.sharesCount);
+        }
+      }).catch(() => {});
     });
   };
 
@@ -423,8 +440,8 @@ export function FeedVideo({
             color={reposted ? '#ffd54a' : '#ffffff'}
             strokeWidth={1.9}
           />
-          <Text style={styles.actionText}>
-            {reposted ? 'Reposted' : video.reposts}
+          <Text style={[styles.actionText, reposted && { color: '#ffd54a' }]}>
+            {repostsCount}
           </Text>
         </Pressable>
 
@@ -436,7 +453,9 @@ export function FeedVideo({
             fill={saved ? '#ffd54a' : 'none'}
             strokeWidth={1.9}
           />
-          <Text style={styles.actionText}>{video.saves}</Text>
+          <Text style={[styles.actionText, saved && { color: '#ffd54a' }]}>
+            {savedCount}
+          </Text>
         </Pressable>
 
         {/* Share Button */}
