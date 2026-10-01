@@ -33,6 +33,8 @@ import {
   Moon,
   Smartphone,
   Check,
+  Database,
+  Eye as AccessibilityIcon,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme, ThemePreference } from '../contexts/ThemeContext';
@@ -150,6 +152,78 @@ export default function SettingsScreen() {
           </View>
         )}
 
+        {/* ACCOUNT SECTION */}
+        <Text style={[styles.sectionTitle, { color: colors.muted }]}>
+          ACCOUNT
+        </Text>
+        <View style={styles.sectionCard}>
+          {renderSettingRow({
+            icon: User,
+            label: 'Account',
+            onPress: () => router.push('/account' as any),
+          })}
+          {renderSettingRow({
+            icon: Lock,
+            label: 'Privacy',
+            onPress: () => setLegalDoc('Privacy Policy'),
+          })}
+          {renderSettingRow({
+            icon: ShieldCheck,
+            label: 'Security',
+            onPress: () =>
+              openInfo(
+                'Security',
+                'Your LaughHaus account is protected with modern authentication, encrypted tokens, and strict session isolation.'
+              ),
+          })}
+          {renderSettingRow({
+            icon: Bell,
+            label: 'Notifications',
+            onPress: () => toast('Notification preferences'),
+          })}
+        </View>
+
+        {/* CONTENT AND EXPERIENCE SECTION */}
+        <Text style={[styles.sectionTitle, { color: colors.muted }]}>
+          CONTENT AND EXPERIENCE
+        </Text>
+        <View style={styles.sectionCard}>
+          {renderSettingRow({
+            icon: SlidersHorizontal,
+            label: 'Content preferences',
+            onPress: () => toast('Content preferences'),
+          })}
+          {renderSettingRow({
+            icon: Palette,
+            label: 'Appearance',
+            value:
+              preference === 'system'
+                ? 'System'
+                : preference === 'dark'
+                ? 'Dark'
+                : 'Light',
+            onPress: () => setAppearanceOpen(true),
+          })}
+          {renderSettingRow({
+            icon: Globe,
+            label: t('settings.language') || 'Language',
+            value: `${languageName(prefs.language)}${
+              prefs.autoLanguage ? ' · Auto' : ''
+            }`,
+            onPress: () => toast('Language settings'),
+          })}
+          {renderSettingRow({
+            icon: AccessibilityIcon,
+            label: 'Accessibility',
+            onPress: () => toast('Accessibility options'),
+          })}
+          {renderSettingRow({
+            icon: Database,
+            label: 'Data and storage',
+            onPress: () => toast('Data and storage controls'),
+          })}
+        </View>
+
         {/* YOUR CONTENT SECTION */}
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>
           YOUR CONTENT
@@ -231,64 +305,6 @@ export default function SettingsScreen() {
                 'About LaughHaus',
                 `LaughHaus Mobile\nVersion: ${APP_VERSION}\n\nBuilt for laughter, creativity, and good vibes.\n© 2026 LaughHaus Inc.`
               ),
-          })}
-        </View>
-
-        {/* ACCOUNT SECTION */}
-        <Text style={[styles.sectionTitle, { color: colors.muted }]}>
-          ACCOUNT
-        </Text>
-        <View style={styles.sectionCard}>
-          {renderSettingRow({
-            icon: User,
-            label: 'Account',
-            onPress: () => toast('Account management'),
-          })}
-          {renderSettingRow({
-            icon: Lock,
-            label: 'Privacy',
-            onPress: () => toast('Privacy controls'),
-          })}
-          {renderSettingRow({
-            icon: ShieldCheck,
-            label: 'Security',
-            onPress: () => toast('Security settings'),
-          })}
-          {renderSettingRow({
-            icon: Bell,
-            label: 'Notifications',
-            onPress: () => toast('Push notification preferences'),
-          })}
-        </View>
-
-        {/* CONTENT AND EXPERIENCE SECTION */}
-        <Text style={[styles.sectionTitle, { color: colors.muted }]}>
-          CONTENT AND EXPERIENCE
-        </Text>
-        <View style={styles.sectionCard}>
-          {renderSettingRow({
-            icon: SlidersHorizontal,
-            label: 'Content preferences',
-            onPress: () => toast('Content preferences'),
-          })}
-          {renderSettingRow({
-            icon: Palette,
-            label: 'Appearance',
-            value:
-              preference === 'system'
-                ? 'System'
-                : preference === 'dark'
-                ? 'Dark'
-                : 'Light',
-            onPress: () => setAppearanceOpen(true),
-          })}
-          {renderSettingRow({
-            icon: Globe,
-            label: t('settings.language') || 'Language',
-            value: `${languageName(prefs.language)}${
-              prefs.autoLanguage ? ' · Auto' : ''
-            }`,
-            onPress: () => toast('Language settings'),
           })}
         </View>
 

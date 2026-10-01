@@ -27,6 +27,7 @@ import { resolveAsset } from '../data/assets';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api/client';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function LoginScreen() {
   const { colors } = useTheme();
@@ -63,6 +64,7 @@ export default function LoginScreen() {
         password,
       });
       setLoading(false);
+      await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
       signIn(res.user);
       toast(`Welcome back, ${res.user.name || res.user.username}!`);
       router.replace('/(tabs)');
@@ -73,9 +75,19 @@ export default function LoginScreen() {
     }
   };
 
-  const handleSocialAuth = (provider: string) => {
+  const handleSocialAuth = async (provider: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    signIn();
+    const mockUser = {
+      id: `u_${provider.toLowerCase()}_${Date.now()}`,
+      username: `${provider.toLowerCase()}_user`,
+      name: `${provider} User`,
+      email: `${provider.toLowerCase()}@laughhaus.me`,
+      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+    };
+    await api.setAuthToken(`mock_token_${Date.now()}`).catch(() => {});
+    await api.setStoredUser(mockUser).catch(() => {});
+    await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
+    signIn(mockUser);
     toast(`Signed in with ${provider}`);
     router.replace('/(tabs)');
   };

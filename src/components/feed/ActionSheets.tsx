@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,8 @@ import {
   ScrollView,
   StyleSheet,
   Alert,
+  TextInput,
+  ActivityIndicator,
 } from 'react-native';
 import {
   Link,
@@ -17,11 +19,12 @@ import {
   UserX,
   VolumeX,
   Trash2,
+  Send,
+  Check,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { BottomSheet } from '../ui/BottomSheet';
 import { Avatar } from '../ui/Avatar';
-import { users } from '../../data/users';
 import { Video } from '../../types';
 import { removeRegisteredVideo } from '../../data/videos';
 import { api } from '../../services/api/client';
@@ -34,16 +37,183 @@ interface ShareSheetProps {
   video?: Video;
 }
 
+interface ShareFriend {
+  id: string;
+  name: string;
+  username: string;
+  avatar?: string;
+}
+
+const FALLBACK_FRIENDS: ShareFriend[] = [
+  {
+    id: 'user_alex',
+    name: 'Alex Rivera',
+    username: 'alexr',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+  },
+  {
+    id: 'user_sarah',
+    name: 'Sarah Chen',
+    username: 'sarahc',
+    avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
+  },
+  {
+    id: 'user_marcus',
+    name: 'Marcus Bell',
+    username: 'marcus_b',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
+  },
+  {
+    id: 'user_jess',
+    name: 'Jess Taylor',
+    username: 'jesstaylor',
+    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400&auto=format&fit=crop&q=80',
+  },
+];
+
 export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
   const { colors } = useTheme();
-  const { toast } = useApp();
+  const { toast, user, guard } = useApp();
+  const [friends, setFriends] = useState<ShareFriend[]>([]);
+  const [loadingFriends, setLoadingFriends] = useState(false);
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
+  const [sentUsers, setSentUsers] = useState<string[]>([]);
+  const [customMessage, setCustomMessage] = useState('');
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setSelectedUsers([]);
+      setSentUsers([]);
+      setCustomMessage('');
+      return;
+    }
+
+    let active = true;
+    async function loadFriends() {
+      setLoadingFriends(true);
+      try {
+        const candidates: any[] = [];
+        if (user?.id && user.id !== 'guest') {
+          const [following, convos] = await Promise.all([
+            api.getFollowing(user.id).catch(() => []),
+            api.getConversations().catch(() => []),
+          ]);
+          if (Array.isArray(following)) candidates.push(...following);
+          if (Array.isArray(convos)) {
+            convos.forEach((c: any) => {
+              if (c.peer) candidates.push(c.peer);
+            });
+          }
+        }
+
+        const discovered = await api.searchUsers('').catch(() => []);
+        if (Array.isArray(discovered)) candidates.push(...discovered);
+
+        const seen = new Set<string>();
+        const currentUserId = user?.id || '';
+        const list: ShareFriend[] = [];
+
+        for (const item of candidates) {
+          const id = item.id || item._id;
+          if (!id || id === currentUserId || id === 'guest' || seen.has(id)) continue;
+          seen.add(id);
+          list.push({
+            id,
+            name: item.name || item.username || 'User',
+            username: item.username || '',
+            avatar:
+              item.avatar ||
+              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+          });
+        }
+
+        // Add fallback sample friends if list is sparse
+        for (const fb of FALLBACK_FRIENDS) {
+          if (!seen.has(fb.id) && fb.id !== currentUserId) {
+            seen.add(fb.id);
+            list.push(fb);
+          }
+        }
+
+        if (active) {
+          setFriends(list);
+        }
+      } catch {
+        if (active) {
+          setFriends(FALLBACK_FRIENDS);
+        }
+      } finally {
+        if (active) setLoadingFriends(false);
+      }
+    }
+
+    loadFriends();
+    return () => {
+      active = false;
+    };
+  }, [open, user?.id]);
 
   const toggleSelect = (userId: string) => {
-    setSelectedUsers((prev) =>
-      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
-    );
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    guard(() => {
+      setSelectedUsers((prev) =>
+        prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+      );
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    });
+  };
+
+  const executeSend = async (recipientIds: string[]) => {
+    if (recipientIds.length === 0) return;
+    setSending(true);
+    try {
+      const textToSend = customMessage.trim()
+        ? customMessage.trim()
+        : video?.caption
+        ? `Check out this post: "${video.caption}"`
+        : 'Shared a video with you';
+
+      const imageUrl = video?.poster || video?.videoUri;
+
+      await Promise.all(
+        recipientIds.map((receiverId) =>
+          api.sendMessage({
+            receiverId,
+            text: textToSend,
+            imageUrl,
+          }).catch((err) => {
+            console.warn(`Failed sending to ${receiverId}:`, err);
+          })
+        )
+      );
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setSentUsers((prev) => [...prev, ...recipientIds]);
+      setSelectedUsers((prev) => prev.filter((id) => !recipientIds.includes(id)));
+      setCustomMessage('');
+      const count = recipientIds.length;
+      toast(count === 1 ? 'Sent to friend!' : `Sent to ${count} friends!`);
+
+      setTimeout(() => {
+        onClose();
+      }, 700);
+    } catch (err: any) {
+      Alert.alert('Send Failed', err?.message || 'Could not send post to friend.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSendDirect = (userId: string) => {
+    guard(() => {
+      executeSend([userId]);
+    });
+  };
+
+  const handleSendSelected = () => {
+    guard(() => {
+      executeSend(selectedUsers);
+    });
   };
 
   const handleAction = (label: string, actionToast: string) => {
@@ -57,41 +227,137 @@ export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
       <View style={{ paddingVertical: 12 }}>
         {/* Quick Send Friends Row */}
         <Text style={[styles.sectionLabel, { color: colors.muted }]}>Send to friends</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 16, gap: 14, paddingBottom: 16 }}
-        >
-          {users.map((u) => {
-            const isSelected = selectedUsers.includes(u.id);
-            return (
-              <Pressable
-                key={u.id}
-                onPress={() => toggleSelect(u.id)}
-                style={styles.friendCol}
-              >
-                <View style={{ position: 'relative' }}>
-                  <Avatar src={u.avatar} size={50} ring={isSelected ? 'story' : 'none'} />
-                </View>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.friendName, { color: isSelected ? colors.brand : colors.ink }]}
+
+        {loadingFriends && friends.length === 0 ? (
+          <View style={{ height: 90, justifyContent: 'center', alignItems: 'center' }}>
+            <ActivityIndicator size="small" color={colors.brand} />
+          </View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 16, gap: 14, paddingBottom: 12 }}
+          >
+            {friends.map((u) => {
+              const isSelected = selectedUsers.includes(u.id);
+              const isSent = sentUsers.includes(u.id);
+              return (
+                <Pressable
+                  key={u.id}
+                  onPress={() => (isSent ? null : toggleSelect(u.id))}
+                  style={styles.friendCol}
                 >
-                  {u.name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                  <View style={{ position: 'relative' }}>
+                    <Avatar
+                      src={u.avatar}
+                      size={52}
+                      ring={isSent ? 'story' : isSelected ? 'story' : 'none'}
+                    />
+                    {isSent ? (
+                      <View style={[styles.badgeIcon, { backgroundColor: '#10B981' }]}>
+                        <Check size={10} color="#fff" strokeWidth={3} />
+                      </View>
+                    ) : isSelected ? (
+                      <View style={[styles.badgeIcon, { backgroundColor: colors.brand }]}>
+                        <Check size={10} color="#fff" strokeWidth={3} />
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.friendName,
+                      { color: isSelected ? colors.brand : colors.ink },
+                    ]}
+                  >
+                    {u.name}
+                  </Text>
+                  {isSent ? (
+                    <Text style={[styles.sentStatusText, { color: '#10B981' }]}>Sent</Text>
+                  ) : (
+                    <Pressable
+                      onPress={() => handleSendDirect(u.id)}
+                      style={[
+                        styles.sendPill,
+                        {
+                          backgroundColor: isSelected ? colors.brand : colors.surface2,
+                          borderColor: isSelected ? colors.brand : colors.line,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.sendPillText,
+                          { color: isSelected ? '#fff' : colors.ink },
+                        ]}
+                      >
+                        {isSelected ? 'Ready' : 'Send'}
+                      </Text>
+                    </Pressable>
+                  )}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {/* Selected Send Bar */}
+        {selectedUsers.length > 0 && (
+          <View
+            style={[
+              styles.composerBar,
+              { backgroundColor: colors.surface2, borderColor: colors.line },
+            ]}
+          >
+            <TextInput
+              style={[styles.composerInput, { color: colors.ink }]}
+              placeholder="Add a message..."
+              placeholderTextColor={colors.muted}
+              value={customMessage}
+              onChangeText={setCustomMessage}
+              maxLength={150}
+            />
+            <Pressable
+              onPress={handleSendSelected}
+              disabled={sending}
+              style={[
+                styles.composerSendBtn,
+                { backgroundColor: colors.brand, opacity: sending ? 0.7 : 1 },
+              ]}
+            >
+              {sending ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Send size={14} color="#fff" />
+                  <Text style={styles.composerSendBtnText}>
+                    Send{selectedUsers.length > 1 ? ` (${selectedUsers.length})` : ''}
+                  </Text>
+                </>
+              )}
+            </Pressable>
+          </View>
+        )}
 
         {/* Action Buttons Row */}
-        <Text style={[styles.sectionLabel, { color: colors.muted, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 12 }]}>
+        <Text
+          style={[
+            styles.sectionLabel,
+            {
+              color: colors.muted,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.line,
+              paddingTop: 12,
+              marginTop: selectedUsers.length > 0 ? 4 : 0,
+            },
+          ]}
+        >
           Share options
         </Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 16, gap: 16, paddingBottom: 20 }}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 16, paddingBottom: 16 }}
         >
           <Pressable
             onPress={() => handleAction('copy', 'Link copied to clipboard')}
@@ -296,5 +562,62 @@ const styles = StyleSheet.create({
   moreText: {
     fontSize: 15,
     fontWeight: '500',
+  },
+  badgeIcon: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#000',
+  },
+  sendPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 2,
+  },
+  sendPillText: {
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  sentStatusText: {
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 3,
+  },
+  composerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  composerInput: {
+    flex: 1,
+    fontSize: 13,
+    paddingVertical: 4,
+  },
+  composerSendBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  composerSendBtnText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

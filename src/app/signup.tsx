@@ -34,6 +34,15 @@ import { usePreferences } from '../contexts/PreferencesContext';
 import { findCountry, Country } from '../data/countries';
 import { CountryPicker } from '../components/auth/CountryPicker';
 import { api } from '../services/api/client';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { OtpCodeInput } from '../components/auth/OtpCodeInput';
+
+function maskEmail(raw: string): string {
+  if (!raw || !raw.includes('@')) return raw;
+  const [userPart, domain] = raw.split('@');
+  if (userPart.length <= 2) return `${userPart[0]}••••@${domain}`;
+  return `${userPart[0]}${'•'.repeat(Math.min(userPart.length - 1, 6))}@${domain}`;
+}
 
 export default function SignUpScreen() {
   const { colors } = useTheme();
@@ -254,6 +263,7 @@ export default function SignUpScreen() {
       });
 
       setLoading(false);
+      await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
       signIn(res.user);
       toast(`Account created! Welcome, @${cleanUsername}`);
       router.replace('/(tabs)');
@@ -264,9 +274,19 @@ export default function SignUpScreen() {
     }
   };
 
-  const handleSocialAuth = (provider: string) => {
+  const handleSocialAuth = async (provider: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    signIn();
+    const mockUser = {
+      id: `u_${provider.toLowerCase()}_${Date.now()}`,
+      username: `${provider.toLowerCase()}_user`,
+      name: `${provider} User`,
+      email: `${provider.toLowerCase()}@laughhaus.me`,
+      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+    };
+    await api.setAuthToken(`mock_token_${Date.now()}`).catch(() => {});
+    await api.setStoredUser(mockUser).catch(() => {});
+    await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
+    signIn(mockUser);
     toast(`Signed up with ${provider}`);
     router.replace('/(tabs)');
   };
@@ -617,72 +637,46 @@ export default function SignUpScreen() {
           ) : (
             /* Step 2: 6-Digit Email Verification */
             <View style={styles.verifyContainer}>
-              <View style={[styles.verifyIconCircle, { backgroundColor: colors.brand + '15' }]}>
-                <Mail size={32} color={colors.brand} />
+              {/* Envelope inside soft light red circle badge */}
+              <View style={[styles.verifyIconBadge, { backgroundColor: colors.brand + '15' }]}>
+                <Mail size={22} color={colors.brand} strokeWidth={2.2} />
               </View>
 
-              <Text style={[styles.title, { color: colors.ink }]}>Verify your email</Text>
-              <Text style={[styles.subtitle, { color: colors.muted }]}>
-                We sent a 6-digit verification code to <Text style={{ color: colors.ink, fontWeight: '700' }}>{email}</Text>. Enter it below to activate your account.
+              {/* Title & Subtitle */}
+              <Text style={[styles.verifyTitle, { color: colors.ink }]}>Verify your email</Text>
+              <Text style={[styles.verifySubtitle, { color: colors.muted }]}>
+                Enter the 6-digit code we sent to{'\n'}
+                <Text style={{ color: colors.ink, fontWeight: '700' }}>{maskEmail(email)}.</Text>
               </Text>
 
               {error && (
-                <View style={[styles.errorBox, { backgroundColor: colors.brand + '12', borderColor: colors.brand }]}>
+                <View style={[styles.errorBox, { backgroundColor: colors.brand + '12', borderColor: colors.brand, marginBottom: 16, width: '100%' }]}>
                   <AlertCircle size={16} color={colors.brand} />
                   <Text style={[styles.errorText, { color: colors.brand }]}>{error}</Text>
                 </View>
               )}
 
-              {/* 6-Digit OTP Field */}
-              <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: colors.line, height: 54 }]}>
-                <TextInput
-                  placeholder="123456"
-                  placeholderTextColor={colors.muted}
+              {/* 6-Digit Separate OTP Boxes */}
+              <View style={styles.otpWrapper}>
+                <OtpCodeInput
                   value={verificationCode}
-                  onChangeText={(val) => {
-                    setVerificationCode(val.replace(/\D/g, '').slice(0, 6));
+                  onChange={(val) => {
+                    setVerificationCode(val);
                     if (error) setError(null);
                   }}
-                  keyboardType="number-pad"
-                  maxLength={6}
+                  length={6}
                   autoFocus
-                  style={[styles.input, styles.codeInput, { color: colors.ink }]}
+                  hasError={Boolean(error)}
                 />
               </View>
 
-              {/* Resend & Edit Details */}
-              <View style={styles.resendRow}>
-                {resendCooldown > 0 ? (
-                  <Text style={[styles.resendCooldownText, { color: colors.muted }]}>
-                    Resend code in {Math.floor(resendCooldown / 60)}:{resendCooldown % 60 < 10 ? '0' : ''}{resendCooldown % 60}
-                  </Text>
-                ) : (
-                  <Pressable onPress={handleResendSignupCode} disabled={loading}>
-                    <Text style={[styles.resendActiveText, { color: colors.brand }]}>
-                      Didn't get a code? Resend
-                    </Text>
-                  </Pressable>
-                )}
-
-                <Pressable
-                  onPress={() => {
-                    setStep('form');
-                    setError(null);
-                  }}
-                  style={{ marginTop: 10 }}
-                >
-                  <Text style={[styles.editEmailText, { color: colors.muted }]}>
-                    Change email or edit details
-                  </Text>
-                </Pressable>
-              </View>
-
+              {/* Verify Email Red Button */}
               <Pressable
                 onPress={handleCompleteSignup}
                 disabled={loading}
                 style={({ pressed }) => [
-                  styles.submitBtn,
-                  { backgroundColor: colors.brand, marginTop: 16 },
+                  styles.verifyActionBtn,
+                  { backgroundColor: colors.brand },
                   loading && { opacity: 0.75 },
                   pressed && { opacity: 0.9 },
                 ]}
@@ -693,9 +687,37 @@ export default function SignUpScreen() {
                     <Text style={styles.submitBtnText}>Verifying...</Text>
                   </View>
                 ) : (
-                  <Text style={styles.submitBtnText}>Verify & Create Account</Text>
+                  <Text style={styles.submitBtnText}>Verify email</Text>
                 )}
               </Pressable>
+
+              {/* Resend & Change email */}
+              <View style={styles.resendSection}>
+                {resendCooldown > 0 ? (
+                  <Text style={[styles.resendText, { color: colors.muted }]}>
+                    Didn't get it? Resend in {Math.floor(resendCooldown / 60)}:{resendCooldown % 60 < 10 ? '0' : ''}{resendCooldown % 60}
+                  </Text>
+                ) : (
+                  <Pressable onPress={handleResendSignupCode} disabled={loading} hitSlop={8}>
+                    <Text style={[styles.resendText, { color: colors.muted }]}>
+                      Didn't get it? <Text style={{ color: colors.brand, fontWeight: '700' }}>Resend</Text>
+                    </Text>
+                  </Pressable>
+                )}
+
+                <Pressable
+                  onPress={() => {
+                    setStep('form');
+                    setError(null);
+                  }}
+                  hitSlop={8}
+                  style={styles.changeEmailBtn}
+                >
+                  <Text style={[styles.changeEmailText, { color: colors.muted }]}>
+                    Change email
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           )}
         </ScrollView>
@@ -936,30 +958,55 @@ const styles = StyleSheet.create({
   },
   verifyContainer: {
     width: '100%',
-    alignItems: 'center',
-    marginTop: 20,
+    alignItems: 'flex-start',
+    paddingTop: 12,
   },
-  verifyIconCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+  verifyIconBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 20,
   },
-  resendRow: {
-    paddingVertical: 12,
+  verifyTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    marginBottom: 8,
+    textAlign: 'left',
+  },
+  verifySubtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 28,
+    textAlign: 'left',
+  },
+  otpWrapper: {
+    width: '100%',
+    marginBottom: 24,
+  },
+  verifyActionBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 14,
+    justifyContent: 'center',
     alignItems: 'center',
+    marginBottom: 20,
   },
-  resendCooldownText: {
-    fontSize: 13,
+  resendSection: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 12,
   },
-  resendActiveText: {
-    fontSize: 13,
-    fontWeight: '700',
+  resendText: {
+    fontSize: 14,
   },
-  editEmailText: {
-    fontSize: 13,
-    textDecorationLine: 'underline',
+  changeEmailBtn: {
+    paddingVertical: 4,
+  },
+  changeEmailText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

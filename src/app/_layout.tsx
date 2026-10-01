@@ -68,6 +68,7 @@ export default function RootLayout() {
               <Stack.Screen name="login" options={{ presentation: 'modal', headerShown: false }} />
               <Stack.Screen name="signup" options={{ presentation: 'modal', headerShown: false }} />
               <Stack.Screen name="settings" options={{ headerShown: false }} />
+              <Stack.Screen name="account" options={{ headerShown: false }} />
               <Stack.Screen name="studio" options={{ headerShown: false }} />
               <Stack.Screen name="live" options={{ headerShown: false }} />
               <Stack.Screen

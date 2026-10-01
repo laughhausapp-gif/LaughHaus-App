@@ -12,6 +12,7 @@ import {
   LayoutChangeEvent,
   Platform,
   RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search, Plus } from 'lucide-react-native';
@@ -55,6 +56,7 @@ export default function HomeScreen() {
   const [liveVideos, setLiveVideos] = useState<Video[]>([]);
   const [liveStories, setLiveStories] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [feedLoading, setFeedLoading] = useState(true);
 
   const loadFeed = useCallback(async () => {
     try {
@@ -86,6 +88,8 @@ export default function HomeScreen() {
       }
     } catch {
       setLiveVideos([]);
+    } finally {
+      setFeedLoading(false);
     }
   }, [activeTab]);
 
@@ -152,6 +156,10 @@ export default function HomeScreen() {
       guard(() => router.push('/live' as any));
       return;
     }
+    if (tab !== activeTab) {
+      setFeedLoading(true);
+      setActiveIndex(0);
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setActiveTab(tab);
   };
@@ -189,6 +197,10 @@ export default function HomeScreen() {
         decelerationRate="fast"
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={viewabilityConfig}
+        windowSize={5}
+        initialNumToRender={2}
+        maxToRenderPerBatch={3}
+        removeClippedSubviews={Platform.OS === 'android'}
         getItemLayout={(_, index) => ({
           length: feedHeight,
           offset: feedHeight * index,
@@ -198,6 +210,7 @@ export default function HomeScreen() {
           <FeedVideo
             video={item}
             isActive={index === activeIndex}
+            shouldPreload={Math.abs(index - activeIndex) <= 1}
             itemHeight={feedHeight}
             onComments={() => {
               setActiveVideo(item);
@@ -214,7 +227,11 @@ export default function HomeScreen() {
           />
         )}
         ListEmptyComponent={
-          !refreshing ? (
+          feedLoading || refreshing ? (
+            <View style={[styles.emptyContainer, { height: feedHeight, justifyContent: 'center', alignItems: 'center' }]}>
+              <ActivityIndicator size="large" color="#e51b2b" />
+            </View>
+          ) : (
             <View style={[styles.emptyContainer, { height: feedHeight }]}>
               <Text style={styles.emptyTitle}>No videos yet</Text>
               <Text style={styles.emptySubtitle}>
@@ -229,7 +246,7 @@ export default function HomeScreen() {
                 <Text style={styles.emptyBtnText}>Create Video</Text>
               </Pressable>
             </View>
-          ) : null
+          )
         }
       />
 

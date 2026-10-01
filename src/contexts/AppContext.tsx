@@ -42,8 +42,21 @@ export function formatBackendUser(u: any): User {
   };
 }
 
+export const guestUser: User = {
+  id: 'guest',
+  name: 'Guest',
+  username: 'guest',
+  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+  followers: '0',
+  following: '0',
+  likes: '0',
+  bio: '',
+  website: '',
+};
+
 interface AppContextValue {
   signedIn: boolean;
+  isAuthReady: boolean;
   user: User;
   setUser: (user: User) => void;
   signIn: (customUser?: any) => void;
@@ -77,14 +90,15 @@ const AUTH_STORAGE_KEY = 'laughhaus.auth_state';
 
 export function AppProvider({
   children,
-  initialSignedIn = true,
+  initialSignedIn = false,
 }: {
   children: ReactNode;
   initialSignedIn?: boolean;
 }) {
   const { prefs, autoChange, clearAutoChange, t } = usePreferences();
   const [signedIn, setSignedIn] = useState(initialSignedIn);
-  const [user, setUser] = useState<User>(seedUser);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [user, setUser] = useState<User>(guestUser);
   const [authPromptVisible, setAuthPromptVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<Activity[]>(seedActivity);
@@ -93,40 +107,72 @@ export function AppProvider({
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
-  // Restore authenticated session on boot
+  // Restore authenticated session on boot & app start
   useEffect(() => {
+    let mounted = true;
     async function restoreSession() {
       try {
-        const storedUser = await api.getStoredUser();
         const storedToken = await api.getAuthToken();
-        const hasAuthState = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+        const storedUser = await api.getStoredUser();
 
-        if (storedToken && storedUser) {
-          setUser(formatBackendUser(storedUser));
-          setSignedIn(true);
-        } else if (hasAuthState !== null) {
-          setSignedIn(hasAuthState === 'true');
-        }
-
-        // Background revalidation
         if (storedToken) {
+          if (storedUser) {
+            if (mounted) {
+              setUser(formatBackendUser(storedUser));
+              setSignedIn(true);
+            }
+          } else {
+            if (mounted) {
+              setSignedIn(true);
+            }
+          }
+          await AsyncStorage.setItem(AUTH_STORAGE_KEY, 'true').catch(() => {});
+
+          // Background revalidation with backend to sync fresh profile data
           api.getMe()
             .then((res) => {
-              if (res?.user) {
+              if (mounted && res?.user) {
                 const formatted = formatBackendUser(res.user);
                 setUser(formatted);
-                api.setStoredUser(res.user);
+                api.setStoredUser(res.user).catch(() => {});
               }
             })
-            .catch(() => {
-              // Token might be expired
+            .catch((err: any) => {
+              const errMsg = String(err?.message || '');
+              // Only sign out if specifically a 401 Unauthorized or expired token error
+              if (errMsg.includes('401') || errMsg.includes('Unauthorized') || errMsg.includes('jwt expired')) {
+                if (mounted) {
+                  setSignedIn(false);
+                  setUser(guestUser);
+                  api.clearAuthToken().catch(() => {});
+                  AsyncStorage.setItem(AUTH_STORAGE_KEY, 'false').catch(() => {});
+                }
+              }
+              // If it was just a temporary network error or offline, DO NOT log user out!
             });
+        } else {
+          // No token exists, user is an unauthenticated guest
+          if (mounted) {
+            setSignedIn(false);
+            setUser(guestUser);
+          }
+          await AsyncStorage.setItem(AUTH_STORAGE_KEY, 'false').catch(() => {});
         }
       } catch {
-        // Fallback to initial
+        if (mounted) {
+          setSignedIn(false);
+          setUser(guestUser);
+        }
+      } finally {
+        if (mounted) {
+          setIsAuthReady(true);
+        }
       }
     }
     restoreSession();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const toast = useCallback((text: string) => {
@@ -167,22 +213,23 @@ export function AppProvider({
 
   const signOut = useCallback(() => {
     setSignedIn(false);
-    setUser(seedUser);
+    setUser(guestUser);
     api.clearAuthToken().catch(() => {});
     AsyncStorage.setItem(AUTH_STORAGE_KEY, 'false').catch(() => {});
+    AsyncStorage.removeItem('laughhaus.has_visited').catch(() => {});
     toast('Signed out');
   }, [toast]);
 
   const guard = useCallback(
     (action?: () => void) => {
-      if (signedIn) {
+      if (signedIn && user?.id && user.id !== 'guest') {
         action?.();
       } else {
         pendingAction.current = action ?? null;
         setAuthPromptVisible(true);
       }
     },
-    [signedIn]
+    [signedIn, user]
   );
 
   const dismissAuthPrompt = useCallback(() => {
@@ -222,6 +269,7 @@ export function AppProvider({
   const value = useMemo(
     () => ({
       signedIn,
+      isAuthReady,
       user,
       setUser: updateUser,
       signIn,
@@ -239,6 +287,7 @@ export function AppProvider({
     }),
     [
       signedIn,
+      isAuthReady,
       user,
       updateUser,
       signIn,

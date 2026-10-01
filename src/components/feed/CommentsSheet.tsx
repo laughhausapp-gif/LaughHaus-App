@@ -48,7 +48,7 @@ export function CommentsSheet({
 }: CommentsSheetProps) {
   const { colors } = useTheme();
   const { t } = usePreferences();
-  const { guard, user: authUser } = useApp();
+  const { guard, user: authUser, signedIn } = useApp();
   const [draft, setDraft] = useState('');
   const [list, setList] = useState<Comment[]>([]);
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
@@ -225,21 +225,23 @@ export function CommentsSheet({
   };
 
   const toggleLike = (commentId: string) => {
-    setList((prev) =>
-      prev.map((c) => {
-        if (c.id === commentId) {
-          const isLiked = (c as any)._liked;
-          return {
-            ...c,
-            likes: isLiked ? c.likes - 1 : c.likes + 1,
-            _liked: !isLiked,
-          } as any;
-        }
-        return c;
-      })
-    );
-    api.toggleCommentLike(commentId).catch(() => {});
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    guard(() => {
+      setList((prev) =>
+        prev.map((c) => {
+          if (c.id === commentId) {
+            const isLiked = (c as any)._liked;
+            return {
+              ...c,
+              likes: isLiked ? c.likes - 1 : c.likes + 1,
+              _liked: !isLiked,
+            } as any;
+          }
+          return c;
+        })
+      );
+      api.toggleCommentLike(commentId).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    });
   };
 
   const totalComments = list.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
@@ -392,6 +394,12 @@ export function CommentsSheet({
               placeholderTextColor={colors.muted}
               value={draft}
               onChangeText={setDraft}
+              onFocus={() => {
+                if (!signedIn || authUser?.id === 'guest') {
+                  Keyboard.dismiss();
+                  guard();
+                }
+              }}
               style={[styles.input, { color: colors.ink, backgroundColor: colors.surface2 }]}
             />
             <Pressable

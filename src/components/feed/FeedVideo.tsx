@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Stop, Rect } from 'react-native-svg';
 import {
   Heart,
   MessageCircle,
@@ -41,6 +42,7 @@ const { width: WINDOW_WIDTH } = Dimensions.get('window');
 interface FeedVideoProps {
   video: Video;
   isActive: boolean;
+  shouldPreload?: boolean;
   itemHeight?: number;
   onComments: () => void;
   onShare: () => void;
@@ -51,6 +53,7 @@ interface FeedVideoProps {
 export function FeedVideo({
   video,
   isActive,
+  shouldPreload,
   itemHeight,
   onComments,
   onShare,
@@ -163,12 +166,13 @@ export function FeedVideo({
   const heartScale = useRef(new Animated.Value(0)).current;
   const lastTapRef = useRef<number>(0);
 
-  // Video source: use videoUri if present, or null if photo, or fallback SampleVideoUri
+  // Video source: only allocate decoder if active or preloaded, otherwise null
   const isPhoto = video.kind === 'photo';
-  const videoSource = useMemo(
-    () => (isPhoto ? null : video.videoUri ? { uri: video.videoUri } : SampleVideoUri),
-    [isPhoto, video.videoUri]
-  );
+  const shouldLoadSource = isActive || Boolean(shouldPreload);
+  const videoSource = useMemo(() => {
+    if (isPhoto || !shouldLoadSource) return null;
+    return video.videoUri ? { uri: video.videoUri } : SampleVideoUri;
+  }, [isPhoto, shouldLoadSource, video.videoUri]);
 
   const navigation = useNavigation();
   const [isFocused, setIsFocused] = useState(true);
@@ -272,14 +276,16 @@ export function FeedVideo({
 
     if (now - lastTapRef.current < DOUBLE_PRESS_DELAY) {
       lastTapRef.current = 0;
-      if (!liked) {
-        setLiked(true);
-        setLikesCount((c) => c + 1);
-        recordUserLike(video, true);
-        api.toggleLike(video.id).catch(() => {});
-      }
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-      triggerHeartBurst();
+      guard(() => {
+        if (!liked) {
+          setLiked(true);
+          setLikesCount((c) => c + 1);
+          recordUserLike(video, true);
+          api.toggleLike(video.id).catch(() => {});
+        }
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        triggerHeartBurst();
+      });
     } else {
       lastTapRef.current = now;
       setTimeout(() => {
@@ -411,7 +417,7 @@ export function FeedVideo({
           />
         ) : (
           <>
-            {playerStatus !== 'error' && (
+            {shouldLoadSource && playerStatus !== 'error' && (
               <VideoView
                 player={player}
                 style={StyleSheet.absoluteFill}
@@ -419,16 +425,16 @@ export function FeedVideo({
                 nativeControls={false}
               />
             )}
-            {/* Fallback poster while loading, paused, or if stream error */}
+            {/* Fallback poster while loading, paused, dormant, or if stream error */}
             <Image
               source={resolveAsset(video.poster)}
               style={[
                 StyleSheet.absoluteFill,
-                { opacity: isPlaying && playerStatus === 'readyToPlay' ? 0 : 1 },
+                { opacity: shouldLoadSource && isPlaying && playerStatus === 'readyToPlay' ? 0 : 1 },
               ]}
               contentFit="cover"
             />
-            {playerStatus === 'error' && (
+            {shouldLoadSource && playerStatus === 'error' && (
               <View style={styles.processingBadge}>
                 <ActivityIndicator size="small" color="#ffffff" />
                 <Text style={styles.processingText}>Processing video · Ready soon</Text>
@@ -464,8 +470,19 @@ export function FeedVideo({
         )}
       </Pressable>
 
-      {/* Dark Gradient Overlay for bottom readability */}
-      <View style={styles.bottomGradient} pointerEvents="none" />
+      {/* Dark Gradient Overlay for bottom readability positioned slightly above username */}
+      <View style={styles.bottomGradient} pointerEvents="none">
+        <Svg height="100%" width="100%">
+          <Defs>
+            <SvgLinearGradient id="feedBottomGrad" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#000000" stopOpacity="0" />
+              <Stop offset="0.4" stopColor="#000000" stopOpacity="0.18" />
+              <Stop offset="1" stopColor="#000000" stopOpacity="0.65" />
+            </SvgLinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#feedBottomGrad)" />
+        </Svg>
+      </View>
 
       {/* Right Action Rail */}
       <View style={styles.actionRail}>
@@ -630,13 +647,12 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: 220,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    height: 125,
   },
   actionRail: {
     position: 'absolute',
     right: 12,
-    bottom: 24,
+    bottom: 20,
     alignItems: 'center',
     gap: 16,
     zIndex: 20,
@@ -679,9 +695,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 14,
     right: 80,
-    bottom: 20,
+    bottom: 16,
     zIndex: 20,
-    gap: 6,
+    gap: 5,
   },
   creatorRow: {
     flexDirection: 'row',

@@ -25,20 +25,36 @@ import { api } from '../../services/api/client';
 
 const DEFAULT_PHOTO_DURATION = 5000;
 
+interface StoryVideoLayerProps {
+  src: string;
+  isPaused: boolean;
+  onFinished: () => void;
+  onProgress: (fraction: number) => void;
+  expectedDuration?: number;
+}
+
 function StoryVideoLayer({
   src,
   isPaused,
   onFinished,
-}: {
-  src: string;
-  isPaused: boolean;
-  onFinished: () => void;
-}) {
+  onProgress,
+  expectedDuration,
+}: StoryVideoLayerProps) {
   const resolved = api.resolveMediaUrl(src);
   const player = useVideoPlayer(resolved, (p) => {
     p.loop = false;
+    p.timeUpdateEventInterval = 0.05;
     p.play();
   });
+
+  const finishedRef = useRef(false);
+
+  const triggerFinished = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onProgress(1);
+    onFinished();
+  }, [onFinished, onProgress]);
 
   useEffect(() => {
     if (!player) return;
@@ -51,11 +67,47 @@ function StoryVideoLayer({
 
   useEffect(() => {
     if (!player) return;
-    const sub = player.addListener('playToEnd', () => {
-      onFinished();
+
+    // Reset finished state for new video
+    finishedRef.current = false;
+    onProgress(0);
+
+    const endSub = player.addListener('playToEnd', () => {
+      triggerFinished();
     });
-    return () => sub.remove();
-  }, [player, onFinished]);
+
+    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      const dur = player.duration || expectedDuration || 0;
+      if (dur > 0) {
+        const fraction = Math.min(1, Math.max(0, currentTime / dur));
+        onProgress(fraction);
+
+        if (currentTime >= dur - 0.2 && dur > 0.8) {
+          triggerFinished();
+        }
+      }
+    });
+
+    const statusSub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'error') {
+        console.warn('Story video playback error for:', resolved);
+        setTimeout(triggerFinished, 1500);
+      }
+    });
+
+    // Safety timeout: if stream hangs or duration is missing, advance after 15s
+    const maxDur = expectedDuration ? (expectedDuration + 2) * 1000 : 18000;
+    const fallbackTimer = setTimeout(() => {
+      triggerFinished();
+    }, maxDur);
+
+    return () => {
+      endSub.remove();
+      timeSub.remove();
+      statusSub.remove();
+      clearTimeout(fallbackTimer);
+    };
+  }, [player, triggerFinished, onProgress, resolved, expectedDuration]);
 
   return (
     <VideoView
@@ -97,9 +149,9 @@ export default function StoryViewerScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
 
-  const effectiveId = (id === 'me' && authUser?.id) ? authUser.id : (id ?? 'u1');
+  const effectiveId = (id === 'me' && authUser?.id && authUser.id !== 'guest') ? authUser.id : (id ?? 'u1');
   const [targetUser, setTargetUser] = useState<any>(
-    (id === 'me' || id === authUser?.id) && authUser ? authUser : fallbackUser
+    (id === 'me' || id === authUser?.id) && authUser && authUser.id !== 'guest' ? authUser : fallbackUser
   );
   const [stories, setStories] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,6 +160,7 @@ export default function StoryViewerScreen() {
   const [isPaused, setIsPaused] = useState(false);
 
   const progressAnim = useRef(new Animated.Value(0)).current;
+  const progressRef = useRef(0);
 
   // Load user profile and live stories
   useEffect(() => {
@@ -115,7 +168,7 @@ export default function StoryViewerScreen() {
     let isMounted = true;
 
     // 1. Fetch user profile
-    if ((effectiveId === authUser?.id || id === 'me') && authUser) {
+    if ((effectiveId === authUser?.id || id === 'me') && authUser && authUser.id !== 'guest') {
       setTargetUser(authUser);
     } else {
       api.getUserProfile(effectiveId)
@@ -151,55 +204,85 @@ export default function StoryViewerScreen() {
     return () => {
       isMounted = false;
     };
-  }, [effectiveId, authUser]);
+  }, [effectiveId, id, authUser]);
 
   const currentStory = stories[storyIndex] ?? stories[0];
 
   const handleNext = useCallback(() => {
-    if (storyIndex < stories.length - 1) {
-      setStoryIndex((prev) => prev + 1);
-    } else {
-      router.back();
-    }
-  }, [storyIndex, stories.length]);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setStoryIndex((prev) => {
+      if (prev < stories.length - 1) {
+        progressRef.current = 0;
+        progressAnim.setValue(0);
+        return prev + 1;
+      } else {
+        router.back();
+        return prev;
+      }
+    });
+  }, [stories.length, progressAnim]);
 
   const handlePrev = useCallback(() => {
-    if (storyIndex > 0) {
-      setStoryIndex((prev) => prev - 1);
-    }
-  }, [storyIndex]);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setStoryIndex((prev) => {
+      if (prev > 0) {
+        progressRef.current = 0;
+        progressAnim.setValue(0);
+        return prev - 1;
+      } else {
+        progressRef.current = 0;
+        progressAnim.setValue(0);
+        return 0;
+      }
+    });
+  }, [progressAnim]);
 
   const isVideoStory = Boolean(
     currentStory &&
       (currentStory.kind === 'video' ||
+        currentStory.videoUri ||
+        currentStory.src ||
         (currentStory.playbackUrl &&
           (currentStory.playbackUrl.endsWith('.mp4') ||
             currentStory.playbackUrl.includes('.m3u8') ||
-            currentStory.playbackUrl.includes('cloudflarestream'))))
+            currentStory.playbackUrl.includes('cloudflarestream') ||
+            currentStory.playbackUrl.includes('videodelivery.net'))))
+  );
+
+  // Photo story automatic progress timer (resumes from current fraction on unpause)
+  useEffect(() => {
+    if (isVideoStory) return;
+    if (isPaused) return;
+
+    const stepMs = 50;
+    const stepFrac = stepMs / DEFAULT_PHOTO_DURATION;
+
+    const interval = setInterval(() => {
+      progressRef.current += stepFrac;
+      if (progressRef.current >= 1) {
+        clearInterval(interval);
+        progressAnim.setValue(1);
+        handleNext();
+      } else {
+        progressAnim.setValue(progressRef.current);
+      }
+    }, stepMs);
+
+    return () => clearInterval(interval);
+  }, [storyIndex, isPaused, isVideoStory, handleNext, progressAnim]);
+
+  // Video story progress handler
+  const handleVideoProgress = useCallback(
+    (fraction: number) => {
+      progressRef.current = fraction;
+      progressAnim.setValue(fraction);
+    },
+    [progressAnim]
   );
 
   useEffect(() => {
-    progressAnim.setValue(0);
-    if (isPaused || isVideoStory) return;
-
-    const anim = Animated.timing(progressAnim, {
-      toValue: 1,
-      duration: DEFAULT_PHOTO_DURATION,
-      useNativeDriver: false,
-    });
-
-    anim.start(({ finished }) => {
-      if (finished) {
-        handleNext();
-      }
-    });
-
-    return () => anim.stop();
-  }, [storyIndex, isPaused, isVideoStory, handleNext, progressAnim]);
-
-  useEffect(() => {
     if (currentStory?.id) {
-      api.recordView(currentStory.id);
+      api.recordView(currentStory.id).catch(() => {});
     }
   }, [currentStory?.id]);
 
@@ -238,7 +321,13 @@ export default function StoryViewerScreen() {
     );
   }
 
-  const mediaUri = currentStory?.playbackUrl || currentStory?.thumbnailUrl || currentStory?.poster || '';
+  const mediaUri =
+    currentStory?.playbackUrl ||
+    currentStory?.videoUri ||
+    currentStory?.src ||
+    currentStory?.thumbnailUrl ||
+    currentStory?.poster ||
+    '';
 
   return (
     <View style={styles.container}>
@@ -247,53 +336,63 @@ export default function StoryViewerScreen() {
       {/* Story Media Background */}
       {isVideoStory && mediaUri ? (
         <StoryVideoLayer
-          key={currentStory.id || storyIndex}
+          key={currentStory?.id || `story_video_${storyIndex}`}
           src={mediaUri}
           isPaused={isPaused}
+          onProgress={handleVideoProgress}
           onFinished={handleNext}
+          expectedDuration={currentStory?.duration ? Number(currentStory.duration) : undefined}
         />
       ) : (
         <Image
+          key={currentStory?.id || `story_photo_${storyIndex}`}
           source={resolveAsset(mediaUri)}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
         />
       )}
 
-      {/* Tap Handlers */}
-      <Pressable
-        style={StyleSheet.absoluteFill}
-        onPressIn={() => setIsPaused(true)}
-        onPressOut={() => setIsPaused(false)}
-      >
-        <View style={styles.touchGrid}>
-          <Pressable style={styles.touchLeft} onPress={handlePrev} />
-          <Pressable style={styles.touchRight} onPress={handleNext} />
+      {/* Tap & Hold Gesture Areas */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        <View style={styles.touchGrid} pointerEvents="box-none">
+          <Pressable
+            style={styles.touchLeft}
+            onPress={handlePrev}
+            onPressIn={() => setIsPaused(true)}
+            onPressOut={() => setIsPaused(false)}
+          />
+          <Pressable
+            style={styles.touchRight}
+            onPress={handleNext}
+            onPressIn={() => setIsPaused(true)}
+            onPressOut={() => setIsPaused(false)}
+          />
         </View>
-      </Pressable>
+      </View>
 
+      {/* UI Overlay */}
       <View style={[styles.safeOverlay, { paddingTop: topPadding + 6 }]} pointerEvents="box-none">
         {/* Top Header Section */}
         <View style={styles.topContainer}>
-          {/* Progress Bars */}
+          {/* Segmented Progress Bars */}
           <View style={styles.barsRow}>
             {stories.map((s, idx) => {
-              let widthInterpolation: any = '0%';
-              if (idx < storyIndex) widthInterpolation = '100%';
-              else if (idx === storyIndex) {
-                if (isVideoStory) {
-                  widthInterpolation = '100%';
-                } else {
-                  widthInterpolation = progressAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: ['0%', '100%'],
-                  });
-                }
+              let barWidth: any = '0%';
+              if (idx < storyIndex) {
+                barWidth = '100%';
+              } else if (idx === storyIndex) {
+                barWidth = progressAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ['0%', '100%'],
+                  extrapolate: 'clamp',
+                });
+              } else {
+                barWidth = '0%';
               }
 
               return (
-                <View key={s.id || idx} style={styles.barTrack}>
-                  <Animated.View style={[styles.barFill, { width: widthInterpolation }]} />
+                <View key={s.id || `bar_${idx}`} style={styles.barTrack}>
+                  <Animated.View style={[styles.barFill, { width: barWidth }]} />
                 </View>
               );
             })}

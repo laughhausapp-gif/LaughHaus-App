@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,12 +15,43 @@ import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolveAsset } from '../data/assets';
 import { TAGLINE } from '../data/brand';
+import { api } from '../services/api/client';
+import { useApp } from '../contexts/AppContext';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HAS_VISITED_KEY = 'laughhaus.has_visited';
 
 export default function SplashScreen() {
   const insets = useSafeAreaInsets();
+  const { signedIn, isAuthReady } = useApp();
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    async function checkAuthAndRedirect() {
+      try {
+        const storedToken = await api.getAuthToken();
+        const hasVisited = await AsyncStorage.getItem(HAS_VISITED_KEY);
+        if (storedToken || hasVisited === 'true' || signedIn) {
+          if (mounted) {
+            router.replace('/(tabs)');
+            return;
+          }
+        }
+      } catch {
+        // Fallback to displaying welcome screen
+      } finally {
+        if (mounted) {
+          setChecking(false);
+        }
+      }
+    }
+    checkAuthAndRedirect();
+    return () => {
+      mounted = false;
+    };
+  }, [signedIn, isAuthReady]);
+
   const topPadding = Math.max(
     insets.top,
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
@@ -41,6 +72,10 @@ export default function SplashScreen() {
     AsyncStorage.setItem(HAS_VISITED_KEY, 'true').catch(() => {});
     router.replace('/(tabs)');
   };
+
+  if (checking) {
+    return <View style={{ flex: 1, backgroundColor: '#000000' }} />;
+  }
 
   return (
     <View style={styles.container}>

@@ -214,6 +214,18 @@ export class ApiClient {
     return this.request<{ user: any }>('/auth/me');
   }
 
+  public async deactivateAccount(): Promise<{ success: boolean; message: string }> {
+    return this.request<{ success: boolean; message: string }>('/users/deactivate', {
+      method: 'POST',
+    });
+  }
+
+  public async deleteAccount(): Promise<{ success: boolean; message: string }> {
+    return this.request<{ success: boolean; message: string }>('/users/account', {
+      method: 'DELETE',
+    });
+  }
+
   // --- Feed & Video Endpoints ---
   public getFeed(tab: 'for_you' | 'following' = 'for_you', page = 1, limit = 10) {
     return this.request<{
@@ -262,6 +274,19 @@ export class ApiClient {
     return this.request<{ following: boolean; followersCount?: number }>(`/users/${userId}/follow`, {
       method: 'POST',
     });
+  }
+
+  public getFollowing(userId: string) {
+    return this.request<any[]>(`/users/${userId}/following`);
+  }
+
+  public getFollowers(userId: string) {
+    return this.request<any[]>(`/users/${userId}/followers`);
+  }
+
+  public searchUsers(query?: string) {
+    const qParam = query ? `?q=${encodeURIComponent(query)}` : '';
+    return this.request<any[]>(`/users/search${qParam}`);
   }
 
   // --- Comments Endpoints ---
@@ -594,11 +619,6 @@ export class ApiClient {
     return updated;
   }
 
-  public async searchUsers(query?: string) {
-    return this.request<any[]>('/users/search', {
-      params: query ? { q: query } : undefined,
-    });
-  }
 
   public async getUserProfile(idOrUsername: string) {
     return this.request<any>(`/users/${encodeURIComponent(idOrUsername)}`);
@@ -651,13 +671,6 @@ export class ApiClient {
     });
   }
 
-  public async getFollowers(userId: string) {
-    return this.request<any[]>(`/users/${encodeURIComponent(userId)}/followers`);
-  }
-
-  public async getFollowing(userId: string) {
-    return this.request<any[]>(`/users/${encodeURIComponent(userId)}/following`);
-  }
 
   public async getNotifications() {
     return this.request<any[]>('/notifications');

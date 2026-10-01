@@ -27,6 +27,7 @@ import * as Haptics from 'expo-haptics';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api/client';
+import { OtpCodeInput } from '../components/auth/OtpCodeInput';
 
 export default function ForgotPasswordScreen() {
   const { colors } = useTheme();
@@ -242,18 +243,16 @@ export default function ForgotPasswordScreen() {
               )}
 
               {/* 6-Digit Code Field */}
-              <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-                <TextInput
-                  placeholder="6-digit code (e.g. 123456)"
-                  placeholderTextColor={colors.muted}
+              <View style={{ width: '100%', marginBottom: 14 }}>
+                <OtpCodeInput
                   value={code}
-                  onChangeText={(val) => {
-                    setCode(val.replace(/\D/g, '').slice(0, 6));
+                  onChange={(val) => {
+                    setCode(val);
                     if (error) setError(null);
                   }}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  style={[styles.input, styles.codeInput, { color: colors.ink }]}
+                  length={6}
+                  autoFocus
+                  hasError={Boolean(error)}
                 />
               </View>
 
