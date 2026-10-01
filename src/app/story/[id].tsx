@@ -170,6 +170,12 @@ export default function StoryViewerScreen() {
     return () => anim.stop();
   }, [storyIndex, isPaused, isVideoStory, handleNext, progressAnim]);
 
+  useEffect(() => {
+    if (currentStory?.id) {
+      api.recordView(currentStory.id);
+    }
+  }, [currentStory?.id]);
+
   const handleSendReply = async () => {
     const trimmed = replyText.trim();
     if (!trimmed) return;
@@ -240,42 +246,45 @@ export default function StoryViewerScreen() {
       </Pressable>
 
       <View style={[styles.safeOverlay, { paddingTop: topPadding + 6 }]} pointerEvents="box-none">
-        {/* Progress Bars */}
-        <View style={styles.barsRow}>
-          {stories.map((s, idx) => {
-            let widthInterpolation: any = '0%';
-            if (idx < storyIndex) widthInterpolation = '100%';
-            else if (idx === storyIndex) {
-              if (isVideoStory) {
-                widthInterpolation = '100%';
-              } else {
-                widthInterpolation = progressAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ['0%', '100%'],
-                });
+        {/* Top Header Section */}
+        <View style={styles.topContainer}>
+          {/* Progress Bars */}
+          <View style={styles.barsRow}>
+            {stories.map((s, idx) => {
+              let widthInterpolation: any = '0%';
+              if (idx < storyIndex) widthInterpolation = '100%';
+              else if (idx === storyIndex) {
+                if (isVideoStory) {
+                  widthInterpolation = '100%';
+                } else {
+                  widthInterpolation = progressAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['0%', '100%'],
+                  });
+                }
               }
-            }
 
-            return (
-              <View key={s.id || idx} style={styles.barTrack}>
-                <Animated.View style={[styles.barFill, { width: widthInterpolation }]} />
-              </View>
-            );
-          })}
-        </View>
-
-        {/* User Info Header */}
-        <View style={styles.userInfoRow}>
-          <Avatar src={targetUser?.avatar} size={36} ring="story" />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.userName}>{targetUser?.name || targetUser?.username}</Text>
-            <Text style={styles.userTime}>
-              {currentStory?.caption ? currentStory.caption : 'Story'}
-            </Text>
+              return (
+                <View key={s.id || idx} style={styles.barTrack}>
+                  <Animated.View style={[styles.barFill, { width: widthInterpolation }]} />
+                </View>
+              );
+            })}
           </View>
-          <Pressable onPress={() => router.back()} style={styles.closeBtn} hitSlop={12}>
-            <X size={24} color="#ffffff" />
-          </Pressable>
+
+          {/* User Info Header */}
+          <View style={styles.userInfoRow}>
+            <Avatar src={targetUser?.avatar} size={36} ring="story" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.userName}>{targetUser?.name || targetUser?.username}</Text>
+              <Text style={styles.userTime}>
+                {currentStory?.caption ? currentStory.caption : 'Story'}
+              </Text>
+            </View>
+            <Pressable onPress={() => router.back()} style={styles.closeBtn} hitSlop={12}>
+              <X size={24} color="#ffffff" />
+            </Pressable>
+          </View>
         </View>
 
         {/* Bottom Reply Bar */}
@@ -325,6 +334,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 16,
+  },
+  topContainer: {
+    width: '100%',
+    gap: 6,
   },
   barsRow: {
     flexDirection: 'row',

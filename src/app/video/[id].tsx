@@ -42,6 +42,7 @@ export default function VideoDetailScreen() {
         const formatted = formatBackendVideo(data);
         registerVideo(formatted);
         setVideo(formatted);
+        api.recordView(id);
       })
       .catch((err) => {
         console.warn('Could not load video details from API:', err?.message || err);

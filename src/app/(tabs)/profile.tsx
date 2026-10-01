@@ -22,7 +22,6 @@ import {
   Bookmark,
   Share2,
   Play,
-  Globe,
   Menu,
   Plus,
   Link2,
@@ -269,15 +268,8 @@ export default function ProfileScreen() {
           },
         ]}
       >
-        {/* Language Pill */}
-        <Pressable
-          onPress={() => router.push('/settings' as any)}
-          style={styles.langBtn}
-          hitSlop={8}
-        >
-          <Globe size={15} color={colors.ink} strokeWidth={2} />
-          <Text style={[styles.langText, { color: colors.ink }]}>EN</Text>
-        </Pressable>
+        {/* Left Spacer to keep title centered */}
+        <View style={styles.headerSpacer} />
 
         {/* Username */}
         <View style={styles.headerCenter}>
@@ -696,17 +688,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  langBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 4,
-    paddingHorizontal: 6,
-    borderRadius: 14,
-  },
-  langText: {
-    fontSize: 13,
-    fontWeight: '700',
+  headerSpacer: {
+    width: 34,
   },
   headerCenter: {
     flexDirection: 'row',

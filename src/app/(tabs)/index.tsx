@@ -123,6 +123,16 @@ export default function HomeScreen() {
   };
 
   const feedList = liveVideos;
+  const recordedViewsRef = useRef<Set<string>>(new Set());
+
+  // Record view count for active video
+  React.useEffect(() => {
+    const currentVideo = feedList[activeIndex];
+    if (currentVideo?.id && !recordedViewsRef.current.has(currentVideo.id)) {
+      recordedViewsRef.current.add(currentVideo.id);
+      api.recordView(currentVideo.id);
+    }
+  }, [activeIndex, feedList]);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {

@@ -237,6 +237,15 @@ export class ApiClient {
     });
   }
 
+  public recordView(videoId: string) {
+    if (!videoId || videoId.startsWith('mock_') || videoId.startsWith('demo_')) {
+      return Promise.resolve({ recorded: false });
+    }
+    return this.request<{ recorded: boolean }>(`/videos/${videoId}/view`, {
+      method: 'POST',
+    }).catch(() => ({ recorded: false }));
+  }
+
   public toggleBookmark(videoId: string) {
     return this.request<{ bookmarked: boolean }>(`/videos/${videoId}/bookmark`, {
       method: 'POST',
