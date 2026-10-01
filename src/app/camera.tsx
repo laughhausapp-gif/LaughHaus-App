@@ -26,9 +26,9 @@ import {
   Gauge,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import * as FileSystem from 'expo-file-system/legacy';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
+import { ensureReadableLocalFile } from '../services/api/client';
 import { MediaCanvas } from '../components/media/MediaCanvas';
 import { defaultEdit, mediaEffects, mediaFilters } from '../data/mediaFilters';
 import { EffectId } from '../types/media';
@@ -150,26 +150,10 @@ export default function CameraScreen() {
   const copyToDocumentDirectory = async (sourceUri: string): Promise<string> => {
     try {
       if (!sourceUri) return sourceUri;
-      const normalizedSource =
-        Platform.OS === 'android' && sourceUri.includes('/ExperienceData/@')
-          ? sourceUri.replace('/ExperienceData/@', '/ExperienceData/%40')
-          : sourceUri;
-
-      if (FileSystem.documentDirectory && normalizedSource.startsWith(FileSystem.documentDirectory)) {
-        return normalizedSource;
-      }
-      const safeDest = `${FileSystem.documentDirectory}camera_clip_${Date.now()}.mp4`;
-      await FileSystem.copyAsync({ from: normalizedSource, to: safeDest });
-      const info = await FileSystem.getInfoAsync(safeDest);
-      if (info.exists && (info as any).size > 0) {
-        return safeDest;
-      }
-      return normalizedSource;
+      return await ensureReadableLocalFile(sourceUri, 'mp4');
     } catch (err) {
       console.warn('Could not copy clip to documentDirectory:', err);
-      return Platform.OS === 'android' && sourceUri.includes('/ExperienceData/@')
-        ? sourceUri.replace('/ExperienceData/@', '/ExperienceData/%40')
-        : sourceUri;
+      return sourceUri;
     }
   };
 
@@ -237,12 +221,14 @@ export default function CameraScreen() {
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
+        const isImage = asset.type === 'image';
+        const safeUri = await ensureReadableLocalFile(asset.uri, isImage ? 'jpg' : 'mp4');
         const assetDuration = asset.duration ? Math.round(asset.duration) : 15;
         router.push({
           pathname: '/editor',
           params: {
-            src: asset.uri,
-            kind: asset.type === 'image' ? 'photo' : 'video',
+            src: safeUri,
+            kind: isImage ? 'photo' : 'video',
             filter: liveFilter,
             effect: liveEffect,
             duration: String(assetDuration),

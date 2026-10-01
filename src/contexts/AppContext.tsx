@@ -37,6 +37,8 @@ export function formatBackendUser(u: any): User {
       : '0',
     bio: u.bio ?? '',
     website: u.website ?? '',
+    email: u.email ?? '',
+    phone: u.phone ?? '',
     isFollowing: false,
     hasStory: false,
   };

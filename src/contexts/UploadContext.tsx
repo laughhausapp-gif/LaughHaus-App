@@ -7,7 +7,7 @@ import React, {
   ReactNode,
 } from 'react';
 import * as Haptics from 'expo-haptics';
-import { api } from '../services/api/client';
+import { api, ensureReadableLocalFile } from '../services/api/client';
 
 export type Destination = 'feed' | 'story' | 'both';
 
@@ -90,6 +90,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
       if (cancelledIdsRef.current.has(task.id)) return;
 
+      const safeMediaSrc = await ensureReadableLocalFile(
+        task.media.src,
+        task.media.kind === 'photo' ? 'jpg' : 'mp4'
+      );
+
       if (task.media.kind === 'video') {
         updateTask(task.id, {
           progress: 20,
@@ -107,7 +112,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
         let cfResult: { videoId: string; streamId: string } | null = null;
         try {
-          cfResult = await api.uploadVideoToCloudflare(task.media.src, (pct) => {
+          cfResult = await api.uploadVideoToCloudflare(safeMediaSrc, (pct) => {
             if (cancelledIdsRef.current.has(task.id)) return;
             updateTask(task.id, {
               progress: pct,
@@ -120,7 +125,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             progress: 55,
             statusText: 'Uploading video...',
           });
-          await api.uploadMediaFile(task.media.src, 'video', {
+          await api.uploadMediaFile(safeMediaSrc, 'video', {
             caption: task.caption,
             destination: task.destination,
             tags,
@@ -193,7 +198,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           ...(task.location ? { location: task.location } : {}),
         };
 
-        await api.uploadMediaFile(task.media.src, 'photo', {
+        await api.uploadMediaFile(safeMediaSrc, 'photo', {
           caption: task.caption,
           destination: task.destination,
           tags,

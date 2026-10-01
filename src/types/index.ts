@@ -9,6 +9,8 @@ export interface User {
   likes: string;
   bio?: string;
   website?: string;
+  email?: string;
+  phone?: string;
   isFollowing?: boolean;
   hasStory?: boolean;
 }

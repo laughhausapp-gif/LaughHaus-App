@@ -48,6 +48,70 @@ export function normalizeLocalMediaUri(uri: string): string {
   return uri;
 }
 
+/**
+ * Ensures a local media file (from ImagePicker, camera, or cache) is copied to a permanent,
+ * readable location in the app's document directory with all special characters decoded.
+ * This prevents the Android "Location '...' isn't readable." error where
+ * ExperienceData / ImagePicker cache files with %40 or sandbox restrictions are rejected
+ * by ExponentFileSystem.uploadAsync, XHR, and ExoPlayer.
+ */
+export async function ensureReadableLocalFile(rawUri: string, ext = 'mp4'): Promise<string> {
+  if (!rawUri) return rawUri;
+  if (rawUri.startsWith('http://') || rawUri.startsWith('https://')) {
+    return rawUri;
+  }
+
+  const baseDir = FileSystem.documentDirectory || FileSystem.cacheDirectory;
+  const uploadsDir = `${baseDir}uploads/`;
+
+  try {
+    const dirInfo = await FileSystem.getInfoAsync(uploadsDir).catch(() => ({ exists: false } as any));
+    if (!dirInfo.exists) {
+      await FileSystem.makeDirectoryAsync(uploadsDir, { intermediates: true }).catch(() => {});
+    }
+  } catch {}
+
+  // If already in our persistent uploads directory and readable, return immediately
+  if (rawUri.startsWith(uploadsDir)) {
+    const check = await FileSystem.getInfoAsync(rawUri).catch(() => ({ exists: false } as any));
+    if (check.exists && (check as any).size > 0) {
+      return rawUri;
+    }
+  }
+
+  // Generate unique destination in app persistent storage
+  const cleanExt = ext.replace(/^\.+/, '') || 'mp4';
+  const dest = `${uploadsDir}laughhaus_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${cleanExt}`;
+
+  // Try candidate URIs:
+  // 1. With %40 replaced with @
+  // 2. Original rawUri
+  // 3. Decoded URI
+  const candidates: string[] = [];
+  if (rawUri.includes('%40')) {
+    candidates.push(rawUri.replace(/%40/g, '@'));
+  }
+  candidates.push(rawUri);
+  try {
+    const decoded = decodeURI(rawUri);
+    if (!candidates.includes(decoded)) candidates.push(decoded);
+  } catch {}
+
+  for (const source of candidates) {
+    try {
+      await FileSystem.copyAsync({ from: source, to: dest });
+      const check = await FileSystem.getInfoAsync(dest).catch(() => ({ exists: false } as any));
+      if (check.exists && (check as any).size > 0) {
+        return dest;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  return rawUri.includes('%40') ? rawUri.replace(/%40/g, '@') : rawUri;
+}
+
 export class ApiClient {
   private baseUrl: string;
 
@@ -352,33 +416,16 @@ export class ApiClient {
     if (extraData?.allowStitch !== undefined) parameters.allowStitch = String(extraData.allowStitch);
 
 
-    // Normalize URI: ensure Android ExperienceData path uses %40 for ExponentFileSystem scoping
-    let uploadUri = normalizeLocalMediaUri(fileUri);
+    // Ensure readable persistent local file
     const ext = kind === 'photo' ? 'jpg' : 'mp4';
-    const dest = `${FileSystem.cacheDirectory}laughhaus_upload_${Date.now()}.${ext}`;
+    let uploadUri = await ensureReadableLocalFile(fileUri, ext);
     if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+      const dest = `${FileSystem.cacheDirectory}laughhaus_upload_${Date.now()}.${ext}`;
       try {
         const dl = await FileSystem.downloadAsync(fileUri, dest);
         uploadUri = dl.uri;
       } catch (dlErr) {
         console.warn('Failed downloading remote media, using original:', dlErr);
-      }
-    } else if (
-      uploadUri.includes('ExperienceData') ||
-      uploadUri.includes('host.exp.exponent') ||
-      (FileSystem.documentDirectory && uploadUri.startsWith(FileSystem.documentDirectory)) ||
-      (FileSystem.cacheDirectory && uploadUri.startsWith(FileSystem.cacheDirectory))
-    ) {
-      // Already inside app's private files/cache directory - do not copyAsync
-    } else {
-      try {
-        await FileSystem.copyAsync({ from: uploadUri, to: dest });
-        const info = await FileSystem.getInfoAsync(dest);
-        if (info.exists) {
-          uploadUri = dest;
-        }
-      } catch (copyErr) {
-        console.warn('Could not copy file to cache, using original uri:', copyErr);
       }
     }
 
@@ -494,32 +541,15 @@ export class ApiClient {
 
     onProgress?.(18);
 
-    // 2. Prepare normalized local URI (solves Android ExperienceData unreadable path error)
-    let uploadUri = normalizeLocalMediaUri(fileUri);
-    const dest = `${FileSystem.cacheDirectory}laughhaus_stream_${Date.now()}.mp4`;
+    // 2. Ensure readable persistent local file (solves Android ExperienceData unreadable path error)
+    let uploadUri = await ensureReadableLocalFile(fileUri, 'mp4');
     if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+      const dest = `${FileSystem.cacheDirectory}laughhaus_stream_${Date.now()}.mp4`;
       try {
         const dl = await FileSystem.downloadAsync(fileUri, dest);
         uploadUri = dl.uri;
       } catch (dlErr) {
         console.warn('Failed downloading remote media for upload, using original:', dlErr);
-      }
-    } else if (
-      uploadUri.includes('ExperienceData') ||
-      uploadUri.includes('host.exp.exponent') ||
-      (FileSystem.documentDirectory && uploadUri.startsWith(FileSystem.documentDirectory)) ||
-      (FileSystem.cacheDirectory && uploadUri.startsWith(FileSystem.cacheDirectory))
-    ) {
-      // Already inside app's private files/cache directory - do not copyAsync
-    } else {
-      try {
-        await FileSystem.copyAsync({ from: uploadUri, to: dest });
-        const info = await FileSystem.getInfoAsync(dest);
-        if (info.exists) {
-          uploadUri = dest;
-        }
-      } catch (copyErr) {
-        console.warn('Could not copy video to cache, using original:', copyErr);
       }
     }
 

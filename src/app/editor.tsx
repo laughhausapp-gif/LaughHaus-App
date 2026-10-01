@@ -32,6 +32,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import { ensureReadableLocalFile } from '../services/api/client';
 import { MediaCanvas } from '../components/media/MediaCanvas';
 import { MediaPanel, MediaToolPanel } from '../components/media/MediaToolPanel';
 import { useMediaEdit } from '../hooks/useMediaEdit';
@@ -165,10 +166,26 @@ export default function EditorScreen() {
             ? Math.round(rawDur / 100) / 10
             : Math.round(rawDur * 10) / 10
           : 15;
-        setClips([{ id: `c_${Date.now()}`, src: res.assets[0].uri, seconds: dur }]);
+        const isImage = res.assets[0].type === 'image';
+        const safe = await ensureReadableLocalFile(res.assets[0].uri, isImage ? 'jpg' : 'mp4');
+        setClips([{ id: `c_${Date.now()}`, src: safe, seconds: dur }]);
       }
     } catch {}
   };
+
+  useEffect(() => {
+    if (params.src) {
+      ensureReadableLocalFile(params.src, params.kind === 'photo' ? 'jpg' : 'mp4')
+        .then((safeUri) => {
+          if (safeUri && safeUri !== params.src) {
+            setClips((prev) =>
+              prev.map((c, i) => (i === 0 ? { ...c, src: safeUri } : c))
+            );
+          }
+        })
+        .catch(() => {});
+    }
+  }, [params.src, params.kind]);
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 

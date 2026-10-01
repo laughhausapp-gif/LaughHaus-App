@@ -32,13 +32,47 @@ export default function AccountScreen() {
 
   const [deactivating, setDeactivating] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [profileData, setProfileData] = useState<{ email?: string; phone?: string }>({});
 
-  const rawUsername = user?.username ? user.username.replace(/^@+/, '') : 'jordanlee';
-  const displayEmail = (user as any)?.email || 'jordan@laughhaus.com';
-  const displayPhone = (user as any)?.phone || '+351 •••••• 214';
+  React.useEffect(() => {
+    let mounted = true;
+    async function loadAccountDetails() {
+      try {
+        const stored = await api.getStoredUser();
+        if (stored && mounted) {
+          setProfileData((prev) => ({
+            email: stored.email || prev.email,
+            phone: stored.phone || prev.phone,
+          }));
+        }
+        const me = await api.getMe();
+        if (me?.user && mounted) {
+          setProfileData({
+            email: me.user.email,
+            phone: me.user.phone,
+          });
+        }
+      } catch {}
+    }
+    loadAccountDetails();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const rawUsername = user?.username ? user.username.replace(/^@+/, '') : 'user';
+  const displayEmail = profileData.email || user?.email || (signedIn ? 'Not set' : 'Sign in to view');
+  const displayPhone = profileData.phone || user?.phone || 'Not set';
 
   const handleDownloadData = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (displayEmail === 'Not set' || !signedIn) {
+      Alert.alert(
+        'Email Required',
+        'Please add or verify your email address first so we can send you your data download link.'
+      );
+      return;
+    }
     Alert.alert(
       'Download your data',
       `We will prepare a copy of your LaughHaus profile, videos, and activity. A download link will be sent to ${displayEmail} within 24 hours.`,

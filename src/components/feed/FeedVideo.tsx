@@ -516,7 +516,14 @@ export function FeedVideo({
         </Pressable>
 
         {/* Comments Button */}
-        <Pressable onPress={onComments} style={styles.actionBtn}>
+        <Pressable
+          onPress={() => {
+            guard(() => {
+              onComments();
+            });
+          }}
+          style={styles.actionBtn}
+        >
           <MessageCircle size={28} color="#ffffff" strokeWidth={1.9} />
           <Text style={styles.actionText}>
             {effectiveCommentsCount > 0

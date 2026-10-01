@@ -190,11 +190,17 @@ export default function StoryViewerScreen() {
             // Fallback to sample stories
             setStories(videos.slice(0, 3));
           }
+          progressRef.current = 0;
+          progressAnim.setValue(0);
+          setStoryIndex(0);
         }
       })
       .catch(() => {
         if (isMounted) {
           setStories(videos.slice(0, 3));
+          progressRef.current = 0;
+          progressAnim.setValue(0);
+          setStoryIndex(0);
         }
       })
       .finally(() => {
@@ -204,7 +210,7 @@ export default function StoryViewerScreen() {
     return () => {
       isMounted = false;
     };
-  }, [effectiveId, id, authUser]);
+  }, [effectiveId, id, authUser, progressAnim]);
 
   const currentStory = stories[storyIndex] ?? stories[0];
 
@@ -249,8 +255,15 @@ export default function StoryViewerScreen() {
             currentStory.playbackUrl.includes('videodelivery.net'))))
   );
 
+  // Reset progress indicator whenever active story index changes
+  useEffect(() => {
+    progressRef.current = 0;
+    progressAnim.setValue(0);
+  }, [storyIndex, progressAnim]);
+
   // Photo story automatic progress timer (resumes from current fraction on unpause)
   useEffect(() => {
+    if (loading || stories.length === 0) return;
     if (isVideoStory) return;
     if (isPaused) return;
 
@@ -269,7 +282,7 @@ export default function StoryViewerScreen() {
     }, stepMs);
 
     return () => clearInterval(interval);
-  }, [storyIndex, isPaused, isVideoStory, handleNext, progressAnim]);
+  }, [storyIndex, isPaused, isVideoStory, loading, stories.length, handleNext, progressAnim]);
 
   // Video story progress handler
   const handleVideoProgress = useCallback(

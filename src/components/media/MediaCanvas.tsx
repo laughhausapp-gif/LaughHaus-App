@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleProp,
   ViewStyle,
+  Platform,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -45,7 +46,15 @@ function VideoLayer({
   trim?: [number, number];
   onDurationChange?: (duration: number) => void;
 }) {
-  const player = useVideoPlayer(src, (p) => {
+  const safeSrc = React.useMemo(() => {
+    if (!src || typeof src !== 'string') return src;
+    if (Platform.OS === 'android' && src.startsWith('file://') && src.includes('%40')) {
+      return src.replace(/%40/g, '@');
+    }
+    return src;
+  }, [src]);
+
+  const player = useVideoPlayer(safeSrc, (p) => {
     p.loop = true;
     p.timeUpdateEventInterval = 0.25;
     p.muted = Boolean(muted);

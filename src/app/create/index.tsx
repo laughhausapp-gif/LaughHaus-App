@@ -12,6 +12,7 @@ import { router } from 'expo-router';
 import { Camera, Upload, Image as ImageIcon, Type, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
+import { ensureReadableLocalFile } from '../../services/api/client';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
 
@@ -44,9 +45,10 @@ export default function CreateIndexScreen() {
         videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
+        const safeUri = await ensureReadableLocalFile(result.assets[0].uri, 'mp4');
         router.push({
           pathname: '/editor',
-          params: { src: result.assets[0].uri, kind: 'video' },
+          params: { src: safeUri, kind: 'video' },
         });
       }
     } catch (e) {
