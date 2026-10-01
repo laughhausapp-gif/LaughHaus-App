@@ -97,6 +97,9 @@ export default function VideoDetailScreen() {
             onCommentAdded={(newCount) => {
               setVideo((prev: any) => (prev ? { ...prev, comments: String(newCount) } : prev));
             }}
+            onCommentCountSync={(newCount) => {
+              setVideo((prev: any) => (prev ? { ...prev, comments: String(newCount) } : prev));
+            }}
           />
           <ShareSheet
             open={shareOpen}

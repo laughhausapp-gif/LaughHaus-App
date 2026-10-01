@@ -29,6 +29,12 @@ import { resolveAsset, SampleVideoUri } from '../../data/assets';
 import { Avatar, VerifiedBadge } from '../ui/Avatar';
 import { useApp } from '../../contexts/AppContext';
 import { api } from '../../services/api/client';
+import {
+  userInteractions,
+  recordUserLike,
+  recordUserSave,
+  recordUserRepost,
+} from '../../data/userInteractions';
 
 const { width: WINDOW_WIDTH } = Dimensions.get('window');
 
@@ -63,26 +69,62 @@ export function FeedVideo({
   };
 
   const [isPlaying, setIsPlaying] = useState(isActive);
-  const [liked, setLiked] = useState(video.isLiked ?? false);
+  const [liked, setLiked] = useState((video.isLiked ?? false) || userInteractions.liked.has(video.id));
   const [likesCount, setLikesCount] = useState<number>(parseCount(video.likes));
   const [commentsCount, setCommentsCount] = useState<number>(parseCount(video.comments));
-  const [saved, setSaved] = useState(video.isSaved ?? false);
+  const [saved, setSaved] = useState((video.isSaved ?? false) || userInteractions.saved.has(video.id));
   const [savedCount, setSavedCount] = useState<number>(parseCount(video.saves));
-  const [reposted, setReposted] = useState(false);
+  const [reposted, setReposted] = useState(userInteractions.reposted.has(video.id));
   const [repostsCount, setRepostsCount] = useState<number>(parseCount(video.reposts));
   const [following, setFollowing] = useState(creator.isFollowing ?? false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
 
   useEffect(() => {
-    setLiked(video.isLiked ?? false);
+    setLiked((video.isLiked ?? false) || userInteractions.liked.has(video.id));
     setLikesCount(parseCount(video.likes));
     setCommentsCount(parseCount(video.comments));
-    setSaved(video.isSaved ?? false);
+    setSaved((video.isSaved ?? false) || userInteractions.saved.has(video.id));
     setSavedCount(parseCount(video.saves));
-    setReposted(false);
+    setReposted(userInteractions.reposted.has(video.id));
     setRepostsCount(parseCount(video.reposts));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video.id]);
+
+  useEffect(() => {
+    if (video.comments !== undefined && video.comments !== null) {
+      setCommentsCount(parseCount(video.comments));
+    }
+  }, [video.comments]);
+
+  useEffect(() => {
+    if (video.likes !== undefined && video.likes !== null) {
+      setLikesCount(parseCount(video.likes));
+    }
+  }, [video.likes]);
+
+  useEffect(() => {
+    if (video.isLiked !== undefined) {
+      setLiked(video.isLiked);
+    }
+  }, [video.isLiked]);
+
+  useEffect(() => {
+    if (video.saves !== undefined && video.saves !== null) {
+      setSavedCount(parseCount(video.saves));
+    }
+  }, [video.saves]);
+
+  useEffect(() => {
+    if (video.isSaved !== undefined) {
+      setSaved(video.isSaved);
+    }
+  }, [video.isSaved]);
+
+  useEffect(() => {
+    if (video.reposts !== undefined && video.reposts !== null) {
+      setRepostsCount(parseCount(video.reposts));
+    }
+  }, [video.reposts]);
 
   // Filter overlay calculation
   let filterOverlayColor: string | null = null;
@@ -233,6 +275,7 @@ export function FeedVideo({
       if (!liked) {
         setLiked(true);
         setLikesCount((c) => c + 1);
+        recordUserLike(video, true);
         api.toggleLike(video.id).catch(() => {});
       }
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -279,6 +322,7 @@ export function FeedVideo({
       const nextLiked = !liked;
       setLiked(nextLiked);
       setLikesCount((c) => Math.max(0, nextLiked ? c + 1 : c - 1));
+      recordUserLike(video, nextLiked);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       api.toggleLike(video.id).then((res) => {
         if (typeof res?.likesCount === 'number') {
@@ -286,6 +330,7 @@ export function FeedVideo({
         }
         if (typeof res?.liked === 'boolean') {
           setLiked(res.liked);
+          recordUserLike(video, res.liked);
         }
       }).catch(() => {});
     });
@@ -296,11 +341,16 @@ export function FeedVideo({
       const nextSaved = !saved;
       setSaved(nextSaved);
       setSavedCount((c) => Math.max(0, nextSaved ? c + 1 : c - 1));
+      recordUserSave(video, nextSaved);
       toast(nextSaved ? 'Saved to collections' : 'Removed from collections');
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       api.toggleBookmark(video.id).then((res) => {
         if (typeof res?.bookmarksCount === 'number') {
           setSavedCount(res.bookmarksCount);
+        }
+        if (typeof res?.bookmarked === 'boolean') {
+          setSaved(res.bookmarked);
+          recordUserSave(video, res.bookmarked);
         }
       }).catch(() => {});
     });
@@ -311,11 +361,16 @@ export function FeedVideo({
       const nextReposted = !reposted;
       setReposted(nextReposted);
       setRepostsCount((c) => Math.max(0, nextReposted ? c + 1 : c - 1));
+      recordUserRepost(video, nextReposted);
       toast(nextReposted ? 'Reposted to your profile' : 'Repost removed');
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       api.toggleRepost(video.id).then((res) => {
         if (typeof res?.sharesCount === 'number') {
           setRepostsCount(res.sharesCount);
+        }
+        if (typeof res?.reposted === 'boolean') {
+          setReposted(res.reposted);
+          recordUserRepost(video, res.reposted);
         }
       }).catch(() => {});
     });
@@ -338,6 +393,11 @@ export function FeedVideo({
       router.push(`/user/${creator.id}` as any);
     }
   };
+
+  const effectiveCommentsCount = Math.max(commentsCount, parseCount(video.comments || 0));
+  const effectiveLikesCount = Math.max(likesCount, parseCount(video.likes || 0));
+  const effectiveSavedCount = Math.max(savedCount, parseCount(video.saves || 0));
+  const effectiveRepostsCount = Math.max(repostsCount, parseCount(video.reposts || 0));
 
   return (
     <View style={[styles.container, itemHeight ? { height: itemHeight } : null]}>
@@ -429,11 +489,11 @@ export function FeedVideo({
             fill={liked ? '#ff3045' : 'none'}
             strokeWidth={1.9}
           />
-          <Text style={styles.actionText}>
-            {likesCount > 0
-              ? likesCount >= 1000
-                ? `${(likesCount / 1000).toFixed(1)}K`
-                : likesCount.toString()
+          <Text style={[styles.actionText, liked && { color: '#ff3045' }]}>
+            {effectiveLikesCount > 0
+              ? effectiveLikesCount >= 1000
+                ? `${(effectiveLikesCount / 1000).toFixed(1)}K`
+                : effectiveLikesCount.toString()
               : '0'}
           </Text>
         </Pressable>
@@ -442,10 +502,10 @@ export function FeedVideo({
         <Pressable onPress={onComments} style={styles.actionBtn}>
           <MessageCircle size={28} color="#ffffff" strokeWidth={1.9} />
           <Text style={styles.actionText}>
-            {commentsCount > 0
-              ? commentsCount >= 1000
-                ? `${(commentsCount / 1000).toFixed(1)}K`
-                : commentsCount.toString()
+            {effectiveCommentsCount > 0
+              ? effectiveCommentsCount >= 1000
+                ? `${(effectiveCommentsCount / 1000).toFixed(1)}K`
+                : effectiveCommentsCount.toString()
               : '0'}
           </Text>
         </Pressable>
@@ -458,7 +518,7 @@ export function FeedVideo({
             strokeWidth={1.9}
           />
           <Text style={[styles.actionText, reposted && { color: '#ffd54a' }]}>
-            {repostsCount}
+            {effectiveRepostsCount}
           </Text>
         </Pressable>
 
@@ -471,7 +531,7 @@ export function FeedVideo({
             strokeWidth={1.9}
           />
           <Text style={[styles.actionText, saved && { color: '#ffd54a' }]}>
-            {savedCount}
+            {effectiveSavedCount}
           </Text>
         </Pressable>
 

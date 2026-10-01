@@ -608,6 +608,18 @@ export class ApiClient {
     return this.request<any[]>(`/users/${userId}/videos`);
   }
 
+  public async getUserLikedVideos(userId: string) {
+    return this.request<any[]>(`/users/${userId}/likes`);
+  }
+
+  public async getUserSavedVideos(userId: string) {
+    return this.request<any[]>(`/users/${userId}/bookmarks`);
+  }
+
+  public async getUserRepostedVideos(userId: string) {
+    return this.request<any[]>(`/users/${userId}/reposts`);
+  }
+
   public async getVideoById(id: string) {
     return this.request<any>(`/videos/${id}`);
   }

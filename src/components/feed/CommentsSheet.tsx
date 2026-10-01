@@ -27,6 +27,7 @@ interface CommentsSheetProps {
   count: string;
   videoId?: string;
   onCommentAdded?: (newCount: number) => void;
+  onCommentCountSync?: (count: number) => void;
 }
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -36,7 +37,14 @@ interface ReplyTarget {
   username: string;
 }
 
-export function CommentsSheet({ open, onClose, count, videoId, onCommentAdded }: CommentsSheetProps) {
+export function CommentsSheet({
+  open,
+  onClose,
+  count,
+  videoId,
+  onCommentAdded,
+  onCommentCountSync,
+}: CommentsSheetProps) {
   const { colors } = useTheme();
   const { t } = usePreferences();
   const { guard, user: authUser } = useApp();
@@ -107,6 +115,8 @@ export function CommentsSheet({ open, onClose, count, videoId, onCommentAdded }:
             };
           });
           setList(formatted);
+          const totalCount = formatted.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
+          onCommentCountSync?.(totalCount);
         } else {
           setList([]);
         }
@@ -118,7 +128,7 @@ export function CommentsSheet({ open, onClose, count, videoId, onCommentAdded }:
     return () => {
       isCurrent = false;
     };
-  }, [open, videoId]);
+  }, [open, videoId, onCommentCountSync]);
 
   const startReply = (target: ReplyTarget) => {
     guard(() => {
@@ -174,7 +184,10 @@ export function CommentsSheet({ open, onClose, count, videoId, onCommentAdded }:
 
       setDraft('');
       setReplyTo(null);
-      onCommentAdded?.(list.length + 1);
+      const totalBefore = list.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
+      const newTotal = totalBefore + 1;
+      onCommentAdded?.(newTotal);
+      onCommentCountSync?.(newTotal);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     });
   };
@@ -197,11 +210,15 @@ export function CommentsSheet({ open, onClose, count, videoId, onCommentAdded }:
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
   };
 
+  const totalComments = list.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
+  const parsedCount = parseInt(String(count).replace(/,/g, ''), 10) || 0;
+  const displayCount = Math.max(totalComments, parsedCount);
+
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={`${count} ${t('comments.title') || 'comments'}`}
+      title={`${displayCount} ${t('comments.title') || 'comments'}`}
       height={Math.round(SCREEN_HEIGHT * 0.72)}
     >
       <View style={{ flex: 1, paddingBottom: keyboardHeight }}>

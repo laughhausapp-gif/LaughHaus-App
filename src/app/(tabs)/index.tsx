@@ -384,6 +384,12 @@ export default function HomeScreen() {
                 prev.map((v) => (v.id === activeVideo.id ? { ...v, comments: String(newCount) } : v))
               );
             }}
+            onCommentCountSync={(newCount) => {
+              setActiveVideo((prev) => (prev ? { ...prev, comments: String(newCount) } : prev));
+              setLiveVideos((prev) =>
+                prev.map((v) => (v.id === activeVideo.id ? { ...v, comments: String(newCount) } : v))
+              );
+            }}
           />
           <ShareSheet
             open={shareOpen}

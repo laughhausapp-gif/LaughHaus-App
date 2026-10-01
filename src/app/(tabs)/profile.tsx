@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -41,6 +41,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useApp, formatBackendUser } from '../../contexts/AppContext';
 import { useUpload } from '../../contexts/UploadContext';
 import { api } from '../../services/api/client';
+import { userInteractions, mergeVideoLists } from '../../data/userInteractions';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_ITEM_SIZE = (SCREEN_WIDTH - 4) / 3;
@@ -58,7 +59,11 @@ export default function ProfileScreen() {
   const [profileTab, setProfileTab] = useState<ProfileTab>('videos');
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [userVideos, setUserVideos] = useState<any[]>([]);
+  const [repostedVideos, setRepostedVideos] = useState<any[]>([]);
+  const [likedVideos, setLikedVideos] = useState<any[]>([]);
+  const [savedVideos, setSavedVideos] = useState<any[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
+  const [loadingTabVideos, setLoadingTabVideos] = useState(false);
 
   const handle = (user?.username || 'user').replace(/^@+/, '');
   const currentUserId = user?.id;
@@ -111,6 +116,31 @@ export default function ProfileScreen() {
       .finally(() => setLoadingVideos(false));
   }, [signedIn, currentUserId]);
 
+  const fetchTabVideos = useCallback(() => {
+    if (!signedIn || !currentUserId) return;
+    setLoadingTabVideos(true);
+    Promise.allSettled([
+      api.getUserRepostedVideos(currentUserId).then((data) => {
+        if (Array.isArray(data)) {
+          data.forEach((v) => formatBackendVideo(v));
+          setRepostedVideos(data);
+        }
+      }),
+      api.getUserLikedVideos(currentUserId).then((data) => {
+        if (Array.isArray(data)) {
+          data.forEach((v) => formatBackendVideo(v));
+          setLikedVideos(data);
+        }
+      }),
+      api.getUserSavedVideos(currentUserId).then((data) => {
+        if (Array.isArray(data)) {
+          data.forEach((v) => formatBackendVideo(v));
+          setSavedVideos(data);
+        }
+      }),
+    ]).finally(() => setLoadingTabVideos(false));
+  }, [signedIn, currentUserId]);
+
   const { completedUploadsCount } = useUpload();
   const lastCompletedRef = useRef(completedUploadsCount);
 
@@ -118,15 +148,23 @@ export default function ProfileScreen() {
     if (completedUploadsCount > lastCompletedRef.current) {
       lastCompletedRef.current = completedUploadsCount;
       fetchUserVideos();
+      fetchTabVideos();
       refreshProfile();
     }
-  }, [completedUploadsCount, fetchUserVideos, refreshProfile]);
+  }, [completedUploadsCount, fetchUserVideos, fetchTabVideos, refreshProfile]);
+
+  useEffect(() => {
+    if (profileTab !== 'videos') {
+      fetchTabVideos();
+    }
+  }, [profileTab, fetchTabVideos]);
 
   useFocusEffect(
     useCallback(() => {
       fetchUserVideos();
+      fetchTabVideos();
       refreshProfile();
-    }, [fetchUserVideos, refreshProfile])
+    }, [fetchUserVideos, fetchTabVideos, refreshProfile])
   );
 
   const [refreshing, setRefreshing] = useState(false);
@@ -144,6 +182,7 @@ export default function ProfileScreen() {
               }
             })
           : Promise.resolve(),
+        fetchTabVideos(),
       ]);
     } catch {}
     setRefreshing(false);
@@ -206,10 +245,33 @@ export default function ProfileScreen() {
     );
   };
 
-  const myVideos =
-    profileTab === 'videos'
-      ? userVideos
-      : [];
+  const myVideos = useMemo(() => {
+    if (profileTab === 'videos') {
+      return userVideos;
+    }
+    if (profileTab === 'reposts') {
+      return mergeVideoLists(
+        Array.from(userInteractions.reposted.values()),
+        repostedVideos,
+        userInteractions.unreposted
+      );
+    }
+    if (profileTab === 'likes') {
+      return mergeVideoLists(
+        Array.from(userInteractions.liked.values()),
+        likedVideos,
+        userInteractions.unliked
+      );
+    }
+    if (profileTab === 'saved') {
+      return mergeVideoLists(
+        Array.from(userInteractions.saved.values()),
+        savedVideos,
+        userInteractions.unsaved
+      );
+    }
+    return [];
+  }, [profileTab, userVideos, repostedVideos, likedVideos, savedVideos]);
 
   const handleShare = async () => {
     try {
@@ -543,7 +605,8 @@ export default function ProfileScreen() {
         </View>
 
         {/* Video Grid Feed */}
-        {loadingVideos && profileTab === 'videos' ? (
+        {(loadingVideos && profileTab === 'videos' && myVideos.length === 0) ||
+        (loadingTabVideos && profileTab !== 'videos' && myVideos.length === 0) ? (
           <View style={[styles.emptyContainer, { minHeight: 200, justifyContent: 'center' }]}>
             <ActivityIndicator size="small" color={colors.brand} />
           </View>
