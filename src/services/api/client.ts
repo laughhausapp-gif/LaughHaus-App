@@ -56,14 +56,26 @@ export function normalizeLocalMediaUri(uri: string): string {
  * by ExponentFileSystem.uploadAsync, XHR, and ExoPlayer.
  */
 export async function ensureReadableLocalFile(rawUri: string, ext = 'mp4'): Promise<string> {
-  if (!rawUri) return rawUri;
-  if (rawUri.startsWith('http://') || rawUri.startsWith('https://')) {
+  if (!rawUri || typeof rawUri !== 'string') return rawUri;
+  if (rawUri.startsWith('http://') || rawUri.startsWith('https://') || rawUri.startsWith('content://')) {
     return rawUri;
   }
 
-  const baseDir = FileSystem.documentDirectory || FileSystem.cacheDirectory;
-  const uploadsDir = `${baseDir}uploads/`;
+  // 1. Keep %40 on Android ExperienceData (Expo Go's security whitelist requires %40, not decoded @)
+  const normalizedRaw = normalizeLocalMediaUri(rawUri);
 
+  // 2. Check if the file is already accessible and valid
+  try {
+    const directInfo = await FileSystem.getInfoAsync(normalizedRaw);
+    if (directInfo.exists && (directInfo as any).size > 0) {
+      return normalizedRaw;
+    }
+  } catch {}
+
+  const baseDir = FileSystem.documentDirectory || FileSystem.cacheDirectory;
+  if (!baseDir) return normalizedRaw;
+
+  const uploadsDir = `${baseDir}uploads/`;
   try {
     const dirInfo = await FileSystem.getInfoAsync(uploadsDir).catch(() => ({ exists: false } as any));
     if (!dirInfo.exists) {
@@ -71,45 +83,32 @@ export async function ensureReadableLocalFile(rawUri: string, ext = 'mp4'): Prom
     }
   } catch {}
 
-  // If already in our persistent uploads directory and readable, return immediately
-  if (rawUri.startsWith(uploadsDir)) {
-    const check = await FileSystem.getInfoAsync(rawUri).catch(() => ({ exists: false } as any));
-    if (check.exists && (check as any).size > 0) {
-      return rawUri;
-    }
+  // If already in uploads directory and exists, return normalized URI
+  if (normalizedRaw.startsWith(uploadsDir)) {
+    return normalizedRaw;
   }
 
   // Generate unique destination in app persistent storage
   const cleanExt = ext.replace(/^\.+/, '') || 'mp4';
   const dest = `${uploadsDir}laughhaus_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${cleanExt}`;
 
-  // Try candidate URIs:
-  // 1. With %40 replaced with @
-  // 2. Original rawUri
-  // 3. Decoded URI
-  const candidates: string[] = [];
-  if (rawUri.includes('%40')) {
-    candidates.push(rawUri.replace(/%40/g, '@'));
+  // Try candidate URIs for copying:
+  const candidates: string[] = [normalizedRaw];
+  if (normalizedRaw.includes('%40')) {
+    candidates.push(normalizedRaw.replace(/%40/g, '@'));
   }
-  candidates.push(rawUri);
-  try {
-    const decoded = decodeURI(rawUri);
-    if (!candidates.includes(decoded)) candidates.push(decoded);
-  } catch {}
 
   for (const source of candidates) {
     try {
       await FileSystem.copyAsync({ from: source, to: dest });
       const check = await FileSystem.getInfoAsync(dest).catch(() => ({ exists: false } as any));
       if (check.exists && (check as any).size > 0) {
-        return dest;
+        return normalizeLocalMediaUri(dest);
       }
-    } catch {
-      // try next candidate
-    }
+    } catch {}
   }
 
-  return rawUri.includes('%40') ? rawUri.replace(/%40/g, '@') : rawUri;
+  return normalizedRaw;
 }
 
 export class ApiClient {
@@ -245,6 +244,7 @@ export class ApiClient {
     name: string;
     email: string;
     password: string;
+    phone?: string;
     avatar?: string;
     verificationCode?: string;
   }): Promise<AuthResponse> {
@@ -255,6 +255,25 @@ export class ApiClient {
     if (res.token) {
       await this.setAuthToken(res.token);
       await this.setStoredUser(res.user);
+    }
+    return res;
+  }
+
+  public async updateProfile(data: {
+    name?: string;
+    username?: string;
+    bio?: string;
+    website?: string;
+    avatar?: string;
+    phone?: string;
+  }): Promise<any> {
+    const res = await this.request<any>('/users/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+    const current = await this.getStoredUser();
+    if (current) {
+      await this.setStoredUser({ ...current, ...res });
     }
     return res;
   }
@@ -438,65 +457,78 @@ export class ApiClient {
 
     for (const uploadUrl of targets) {
       try {
-        // 1. Try FileSystem.uploadAsync for native file upload
+        let uploadedResult: any = null;
+
+        // 1. Try FileSystem.uploadAsync for native background file upload
         if (
           uploadUri.startsWith('file://') ||
           uploadUri.startsWith('content://')
         ) {
-          const uploadResult = await FileSystem.uploadAsync(
-            uploadUrl,
-            uploadUri,
-            {
-              httpMethod: 'POST',
-              uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-              fieldName: 'file',
-              headers,
-              parameters,
-            },
-          );
+          try {
+            const uploadResult = await FileSystem.uploadAsync(
+              uploadUrl,
+              uploadUri,
+              {
+                httpMethod: 'POST',
+                uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+                fieldName: 'file',
+                headers,
+                parameters,
+              },
+            );
 
-          if (uploadResult.status >= 200 && uploadResult.status < 300) {
-            return JSON.parse(uploadResult.body);
-          } else {
-            let msg = `Upload failed (${uploadResult.status})`;
-            try {
-              const parsed = JSON.parse(uploadResult.body);
-              if (parsed.message) msg = parsed.message;
-            } catch {}
-            throw new Error(msg);
+            if (uploadResult.status >= 200 && uploadResult.status < 300) {
+              uploadedResult = JSON.parse(uploadResult.body);
+            } else {
+              let msg = `Upload failed (${uploadResult.status})`;
+              try {
+                const parsed = JSON.parse(uploadResult.body);
+                if (parsed.message) msg = parsed.message;
+              } catch {}
+              console.warn('uploadAsync returned non-2xx status, trying FormData fallback:', msg);
+            }
+          } catch (uploadAsyncErr: any) {
+            console.warn(
+              'FileSystem.uploadAsync failed, falling back to standard FormData fetch:',
+              uploadAsyncErr?.message || uploadAsyncErr
+            );
           }
+        }
+
+        if (uploadedResult) {
+          return uploadedResult;
+        }
+
+        // 2. FormData fallback using standard React Native fetch (works reliably across Android/iOS)
+        const type = kind === 'photo' ? 'image/jpeg' : 'video/mp4';
+        const formData = new FormData();
+        formData.append('file', {
+          uri: uploadUri,
+          name: `laughhaus_${Date.now()}.${ext}`,
+          type,
+        } as any);
+
+        for (const [key, value] of Object.entries(parameters)) {
+          formData.append(key, value);
+        }
+
+        const response = await fetch(uploadUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData,
+        });
+
+        if (response.ok) {
+          return await response.json();
         } else {
-          // 2. FormData fallback for standard web / non-file URIs
-          const type = kind === 'photo' ? 'image/jpeg' : 'video/mp4';
-          const formData = new FormData();
-          formData.append('file', {
-            uri: uploadUri,
-            name: `laughhaus_${Date.now()}.${ext}`,
-            type,
-          } as any);
-
-          for (const [key, value] of Object.entries(parameters)) {
-            formData.append(key, value);
-          }
-
-          const response = await fetch(uploadUrl, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-            body: formData,
-          });
-
-          if (response.ok) {
-            return await response.json();
-          } else {
-            let errText = await response.text();
-            try {
-              const parsed = JSON.parse(errText);
-              if (parsed.message) errText = parsed.message;
-            } catch {}
-            throw new Error(`Upload failed (${response.status}): ${errText}`);
-          }
+          let errText = await response.text();
+          try {
+            const parsed = JSON.parse(errText);
+            if (parsed.message) errText = parsed.message;
+          } catch {}
+          throw new Error(`Upload failed (${response.status}): ${errText}`);
         }
       } catch (err: any) {
         lastError = err;
@@ -537,6 +569,14 @@ export class ApiClient {
     const directUpload = await this.getCloudflareUploadUrl(600);
     if (!directUpload?.uploadUrl) {
       throw new Error('Could not obtain Cloudflare Stream upload ticket.');
+    }
+
+    // If Cloudflare Stream is not configured on Railway backend, skip directly to server upload
+    if (
+      directUpload.uploadUrl.includes('direct_upload_mock') ||
+      !directUpload.uploadUrl.startsWith('https://upload.videodelivery.net')
+    ) {
+      throw new Error('Cloudflare Stream credentials not configured on server; using server upload fallback');
     }
 
     onProgress?.(18);
@@ -629,24 +669,6 @@ export class ApiClient {
         throw new Error(errorMsg);
       }
     }
-  }
-
-  public async updateProfile(data: {
-    name?: string;
-    username?: string;
-    bio?: string;
-    website?: string;
-    avatar?: string;
-  }) {
-    const updated = await this.request<any>('/users/profile', {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
-    const current = await this.getStoredUser();
-    if (current) {
-      await this.setStoredUser({ ...current, ...updated });
-    }
-    return updated;
   }
 
 

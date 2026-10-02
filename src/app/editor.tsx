@@ -134,6 +134,16 @@ export default function EditorScreen() {
   const [volume, setVolume] = useState({ original: 80, sound: 60 });
   const [isPaused, setIsPaused] = useState(false);
 
+  useEffect(() => {
+    const currentSrc = params.src;
+    if (currentSrc) {
+      setClips((prev) => {
+        if (prev.length === 1 && prev[0].src === currentSrc) return prev;
+        return [{ id: `c_${Date.now()}`, src: currentSrc, seconds: initialSeconds }];
+      });
+    }
+  }, [params.src, initialSeconds]);
+
   useFocusEffect(
     useCallback(() => {
       setIsPaused(false);
@@ -315,6 +325,7 @@ export default function EditorScreen() {
           >
             <MediaCanvas
               src={clip.src}
+              kind={params.kind || (clip.src && /\.(jpe?g|png|webp)(\?|$)/i.test(clip.src) ? 'photo' : 'video')}
               edit={api.edit}
               style={styles.canvas}
               editable={tool === 'Text'}

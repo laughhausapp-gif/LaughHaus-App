@@ -8,6 +8,9 @@ import {
   Platform,
   StatusBar,
   Alert,
+  Modal,
+  TextInput,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -15,7 +18,9 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderDown,
+  X,
 } from 'lucide-react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
@@ -33,23 +38,27 @@ export default function AccountScreen() {
   const [deactivating, setDeactivating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [profileData, setProfileData] = useState<{ email?: string; phone?: string }>({});
+  const [phoneModalVisible, setPhoneModalVisible] = useState(false);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [savingPhone, setSavingPhone] = useState(false);
 
   React.useEffect(() => {
     let mounted = true;
     async function loadAccountDetails() {
       try {
+        const storedPhone = await AsyncStorage.getItem('laughhaus.user_phone').catch(() => null);
         const stored = await api.getStoredUser();
         if (stored && mounted) {
           setProfileData((prev) => ({
             email: stored.email || prev.email,
-            phone: stored.phone || prev.phone,
+            phone: stored.phone || storedPhone || prev.phone,
           }));
         }
         const me = await api.getMe();
         if (me?.user && mounted) {
           setProfileData({
             email: me.user.email,
-            phone: me.user.phone,
+            phone: me.user.phone || storedPhone || (stored?.phone ?? undefined),
           });
         }
       } catch {}
@@ -63,6 +72,27 @@ export default function AccountScreen() {
   const rawUsername = user?.username ? user.username.replace(/^@+/, '') : 'user';
   const displayEmail = profileData.email || user?.email || (signedIn ? 'Not set' : 'Sign in to view');
   const displayPhone = profileData.phone || user?.phone || 'Not set';
+
+  const handleSavePhone = async () => {
+    const trimmed = phoneInput.trim();
+    if (!trimmed) {
+      toast('Please enter a phone number');
+      return;
+    }
+    setSavingPhone(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      await api.updateProfile({ phone: trimmed }).catch(() => {});
+      await AsyncStorage.setItem('laughhaus.user_phone', trimmed).catch(() => {});
+      setProfileData((prev) => ({ ...prev, phone: trimmed }));
+      setPhoneModalVisible(false);
+      toast('Phone number updated successfully');
+    } catch (e: any) {
+      toast(e?.message || 'Could not update phone number');
+    } finally {
+      setSavingPhone(false);
+    }
+  };
 
   const handleDownloadData = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -210,7 +240,8 @@ export default function AccountScreen() {
           <Pressable
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              Alert.alert('Phone Number', `Your registered phone number is ${displayPhone}`);
+              setPhoneInput(profileData.phone || user?.phone || '');
+              setPhoneModalVisible(true);
             }}
             style={({ pressed }) => [
               styles.row,
@@ -287,6 +318,73 @@ export default function AccountScreen() {
           Deactivating hides your profile and content until you sign back in. Deleting is permanent after 30 days.
         </Text>
       </ScrollView>
+
+      {/* Edit Phone Number Modal */}
+      <Modal
+        visible={phoneModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhoneModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.ink }]}>Phone Number</Text>
+              <Pressable
+                onPress={() => setPhoneModalVisible(false)}
+                hitSlop={10}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={colors.muted} />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.modalSub, { color: colors.muted }]}>
+              Enter your mobile phone number.
+            </Text>
+
+            <TextInput
+              style={[
+                styles.modalInput,
+                {
+                  color: colors.ink,
+                  backgroundColor: isDark ? '#2C2C2E' : '#F2F2F7',
+                  borderColor: colors.line,
+                },
+              ]}
+              placeholder="+1 555 123 4567"
+              placeholderTextColor={colors.muted}
+              value={phoneInput}
+              onChangeText={setPhoneInput}
+              keyboardType="phone-pad"
+              autoFocus
+            />
+
+            <View style={styles.modalButtonsRow}>
+              <Pressable
+                onPress={() => setPhoneModalVisible(false)}
+                style={[styles.modalBtn, styles.modalCancelBtn, { borderColor: colors.line }]}
+              >
+                <Text style={[styles.modalBtnText, { color: colors.ink }]}>Cancel</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleSavePhone}
+                disabled={savingPhone}
+                style={[styles.modalBtn, styles.modalSaveBtn, { backgroundColor: colors.brand }]}
+              >
+                {savingPhone ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={[styles.modalBtnText, { color: '#FFFFFF', fontWeight: '700' }]}>
+                    Save
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -373,5 +471,62 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginTop: 18,
     paddingHorizontal: 4,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 16,
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalSub: {
+    fontSize: 14,
+    marginBottom: 16,
+  },
+  modalInput: {
+    height: 48,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 16,
+    marginBottom: 20,
+  },
+  modalButtonsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  modalBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancelBtn: {
+    borderWidth: 1,
+  },
+  modalSaveBtn: {},
+  modalBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

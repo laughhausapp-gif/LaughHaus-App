@@ -254,17 +254,28 @@ export default function SignUpScreen() {
       const fullName = `${firstName.trim()} ${lastName.trim()}`;
       const cleanUsername = username.trim().toLowerCase().replace(/^@+/, '');
 
+      const fullPhone = mobile.trim() ? `${country?.dial || '+1'} ${mobile.trim()}` : undefined;
+
       const res = await api.signup({
         name: fullName,
         username: cleanUsername,
         email: email.trim().toLowerCase(),
         password,
+        phone: fullPhone,
         verificationCode: cleanCode,
       });
 
+      if (fullPhone) {
+        await AsyncStorage.setItem('laughhaus.user_phone', fullPhone).catch(() => {});
+      }
+
       setLoading(false);
       await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
-      signIn(res.user);
+      const userWithPhone = {
+        ...res.user,
+        ...(fullPhone ? { phone: fullPhone } : {}),
+      };
+      signIn(userWithPhone);
       toast(`Account created! Welcome, @${cleanUsername}`);
       router.replace('/(tabs)');
     } catch (err: any) {

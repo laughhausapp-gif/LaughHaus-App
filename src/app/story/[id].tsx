@@ -243,11 +243,26 @@ export default function StoryViewerScreen() {
     });
   }, [progressAnim]);
 
+  const mediaUri =
+    currentStory?.playbackUrl ||
+    currentStory?.videoUri ||
+    currentStory?.src ||
+    currentStory?.thumbnailUrl ||
+    currentStory?.poster ||
+    '';
+
+  const isPhotoUri =
+    Boolean(mediaUri) &&
+    (/\.(jpe?g|png|webp|heic|gif)(\?|$)/i.test(mediaUri) ||
+      mediaUri.includes('images.unsplash.com') ||
+      mediaUri.startsWith('data:image/'));
+
   const isVideoStory = Boolean(
     currentStory &&
+      currentStory.kind !== 'photo' &&
+      !isPhotoUri &&
       (currentStory.kind === 'video' ||
         currentStory.videoUri ||
-        currentStory.src ||
         (currentStory.playbackUrl &&
           (currentStory.playbackUrl.endsWith('.mp4') ||
             currentStory.playbackUrl.includes('.m3u8') ||
@@ -266,6 +281,9 @@ export default function StoryViewerScreen() {
     if (loading || stories.length === 0) return;
     if (isVideoStory) return;
     if (isPaused) return;
+
+    progressRef.current = 0;
+    progressAnim.setValue(0);
 
     const stepMs = 50;
     const stepFrac = stepMs / DEFAULT_PHOTO_DURATION;
@@ -333,14 +351,6 @@ export default function StoryViewerScreen() {
       </View>
     );
   }
-
-  const mediaUri =
-    currentStory?.playbackUrl ||
-    currentStory?.videoUri ||
-    currentStory?.src ||
-    currentStory?.thumbnailUrl ||
-    currentStory?.poster ||
-    '';
 
   return (
     <View style={styles.container}>

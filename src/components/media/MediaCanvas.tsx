@@ -17,6 +17,7 @@ import { resolveAsset } from '../../data/assets';
 interface MediaCanvasProps {
   src: string;
   edit: MediaEdit;
+  kind?: 'video' | 'photo';
   style?: StyleProp<ViewStyle>;
   fit?: 'cover' | 'contain';
   editable?: boolean;
@@ -46,15 +47,7 @@ function VideoLayer({
   trim?: [number, number];
   onDurationChange?: (duration: number) => void;
 }) {
-  const safeSrc = React.useMemo(() => {
-    if (!src || typeof src !== 'string') return src;
-    if (Platform.OS === 'android' && src.startsWith('file://') && src.includes('%40')) {
-      return src.replace(/%40/g, '@');
-    }
-    return src;
-  }, [src]);
-
-  const player = useVideoPlayer(safeSrc, (p) => {
+  const player = useVideoPlayer(src, (p) => {
     p.loop = true;
     p.timeUpdateEventInterval = 0.25;
     p.muted = Boolean(muted);
@@ -67,11 +60,23 @@ function VideoLayer({
     }
   });
 
+  // Ensure player updates immediately if src prop changes
+  React.useEffect(() => {
+    if (!player || !src) return;
+    try {
+      player.replaceAsync(src).then(() => {
+        if (!paused) player.play();
+      }).catch(() => {});
+    } catch {}
+  }, [player, src, paused]);
+
   React.useEffect(() => {
     if (!player) return;
-    const sub = player.addListener('statusChange', ({ status }) => {
-      if (status === 'readyToPlay' && player.duration > 0) {
+    const sub = player.addListener('statusChange', (payload) => {
+      if (payload.status === 'readyToPlay' && player.duration > 0) {
         onDurationChange?.(player.duration);
+      } else if (payload.status === 'error') {
+        console.warn('[VideoLayer] Error playing video:', src, payload.error);
       }
     });
     if (player.duration > 0) {
@@ -159,6 +164,7 @@ export function MediaCanvas({
   style,
   fit = 'cover',
   editable,
+  kind,
   isThumbnail,
   muted,
   paused,
@@ -177,14 +183,17 @@ export function MediaCanvas({
   const isRetro = edit.effect === 'retro';
 
   const isVideo =
-    Boolean(src) &&
-    typeof src === 'string' &&
-    (src.toLowerCase().endsWith('.mp4') ||
-      src.toLowerCase().endsWith('.mov') ||
-      src.toLowerCase().endsWith('.m4v') ||
-      src.includes('.mp4?') ||
-      src.includes('.m3u8') ||
-      src.startsWith('ph://'));
+    kind === 'video' ||
+    (Boolean(src) &&
+      typeof src === 'string' &&
+      kind !== 'photo' &&
+      (src.toLowerCase().endsWith('.mp4') ||
+        src.toLowerCase().endsWith('.mov') ||
+        src.toLowerCase().endsWith('.m4v') ||
+        src.includes('.mp4?') ||
+        src.includes('.m3u8') ||
+        src.startsWith('ph://') ||
+        src.startsWith('content://')));
 
   const imageSource = resolveAsset(src);
 
