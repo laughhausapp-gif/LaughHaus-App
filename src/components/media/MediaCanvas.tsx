@@ -6,11 +6,10 @@ import {
   Pressable,
   StyleProp,
   ViewStyle,
-  Platform,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { Sparkles } from 'lucide-react-native';
+import { Sparkles, Film } from 'lucide-react-native';
 import { MediaEdit, TextLayer } from '../../types/media';
 import { resolveAsset } from '../../data/assets';
 import { normalizeLocalMediaUri } from '../../services/api/client';
@@ -23,10 +22,12 @@ interface MediaCanvasProps {
   fit?: 'cover' | 'contain';
   editable?: boolean;
   isThumbnail?: boolean;
+  thumbnail?: any;
   muted?: boolean;
   paused?: boolean;
   trim?: [number, number];
   onDurationChange?: (duration: number) => void;
+  onThumbnailGenerated?: (thumbnail: any) => void;
   selectedText?: string | null;
   onSelectText?: (id: string | null) => void;
   onMoveText?: (id: string, x: number, y: number) => void;
@@ -40,6 +41,7 @@ function VideoLayer({
   paused = false,
   trim,
   onDurationChange,
+  onThumbnailGenerated,
 }: {
   src: string;
   fit: 'cover' | 'contain';
@@ -47,6 +49,7 @@ function VideoLayer({
   paused?: boolean;
   trim?: [number, number];
   onDurationChange?: (duration: number) => void;
+  onThumbnailGenerated?: (thumbnail: any) => void;
 }) {
   const safeSrc = normalizeLocalMediaUri(src);
   const player = useVideoPlayer(safeSrc, (p) => {
@@ -72,22 +75,46 @@ function VideoLayer({
     } catch {}
   }, [player, safeSrc, paused]);
 
+  const trimStart = trim?.[0] ?? 0;
   React.useEffect(() => {
     if (!player) return;
+    let isCancelled = false;
+    let hasGenerated = false;
+
+    const generateThumb = async () => {
+      if (hasGenerated || !onThumbnailGenerated || typeof player.generateThumbnailsAsync !== 'function') return;
+      try {
+        const time = trimStart > 0 ? trimStart : 0;
+        const thumbs = await player.generateThumbnailsAsync([time], {
+          maxWidth: 240,
+          maxHeight: 240,
+        });
+        if (!isCancelled && thumbs && thumbs.length > 0 && thumbs[0]) {
+          hasGenerated = true;
+          onThumbnailGenerated(thumbs[0]);
+        }
+      } catch {
+        // Thumbnail extraction is a non-blocking progressive enhancement
+      }
+    };
+
     const sub = player.addListener('statusChange', (payload) => {
       if (payload.status === 'readyToPlay' && player.duration > 0) {
         onDurationChange?.(player.duration);
+        generateThumb();
       } else if (payload.status === 'error') {
         console.warn('[VideoLayer] Error playing video:', src, payload.error);
       }
     });
     if (player.duration > 0) {
       onDurationChange?.(player.duration);
+      generateThumb();
     }
     return () => {
+      isCancelled = true;
       sub.remove();
     };
-  }, [player, onDurationChange]);
+  }, [player, src, onDurationChange, onThumbnailGenerated, trimStart]);
 
   React.useEffect(() => {
     if (player) {
@@ -124,7 +151,6 @@ function VideoLayer({
   }, [player, trim, paused]);
 
   // When trim start changes, seek to it
-  const trimStart = trim?.[0];
   React.useEffect(() => {
     if (player && typeof trimStart === 'number') {
       player.currentTime = trimStart;
@@ -168,10 +194,12 @@ export function MediaCanvas({
   editable,
   kind,
   isThumbnail,
+  thumbnail,
   muted,
   paused,
   trim,
   onDurationChange,
+  onThumbnailGenerated,
   selectedText,
   onSelectText,
   textScale = 1,
@@ -198,6 +226,9 @@ export function MediaCanvas({
         src.startsWith('content://')));
 
   const imageSource = resolveAsset(src);
+  const thumbnailSource = thumbnail
+    ? (typeof thumbnail === 'string' ? { uri: thumbnail } : thumbnail)
+    : (!isVideo ? imageSource : null);
 
   // Compute filter overlay color if any
   let filterOverlayColor: string | null = null;
@@ -230,7 +261,7 @@ export function MediaCanvas({
 
   return (
     <View style={[styles.container, style]}>
-      {/* Base Media (Video or Image) */}
+      {/* Base Media (Video or Image/Thumbnail) */}
       <View
         style={[
           styles.imageWrapper,
@@ -238,29 +269,51 @@ export function MediaCanvas({
         ]}
       >
         {isVideo && !isThumbnail ? (
-          <VideoLayer src={src} fit={fit} muted={Boolean(muted)} paused={paused} trim={trim} onDurationChange={onDurationChange} />
-        ) : isVideo && isThumbnail ? (
-          <VideoLayer src={src} fit={fit} muted={true} paused={paused} trim={trim} />
+          <VideoLayer
+            src={src}
+            fit={fit}
+            muted={Boolean(muted)}
+            paused={paused}
+            trim={trim}
+            onDurationChange={onDurationChange}
+            onThumbnailGenerated={onThumbnailGenerated}
+          />
         ) : isSplit ? (
           <View style={styles.splitRow}>
-            <Image
-              source={imageSource}
-              style={styles.splitImage}
-              contentFit={fit}
-            />
+            {thumbnailSource ? (
+              <Image
+                source={thumbnailSource}
+                style={styles.splitImage}
+                contentFit={fit}
+              />
+            ) : (
+              <View style={[styles.splitImage, styles.thumbnailPlaceholder]}>
+                <Film size={16} color="rgba(255,255,255,0.3)" />
+              </View>
+            )}
             <View style={styles.splitDivider} />
-            <Image
-              source={imageSource}
-              style={styles.splitImage}
-              contentFit={fit}
-            />
+            {thumbnailSource ? (
+              <Image
+                source={thumbnailSource}
+                style={styles.splitImage}
+                contentFit={fit}
+              />
+            ) : (
+              <View style={[styles.splitImage, styles.thumbnailPlaceholder]}>
+                <Film size={16} color="rgba(255,255,255,0.3)" />
+              </View>
+            )}
           </View>
-        ) : (
+        ) : thumbnailSource ? (
           <Image
-            source={imageSource}
+            source={thumbnailSource}
             style={styles.image}
             contentFit={fit}
           />
+        ) : (
+          <View style={[styles.image, styles.thumbnailPlaceholder]}>
+            <Film size={20} color="rgba(255,255,255,0.3)" />
+          </View>
         )}
       </View>
 
@@ -450,6 +503,11 @@ const styles = StyleSheet.create({
   image: {
     width: '100%',
     height: '100%',
+  },
+  thumbnailPlaceholder: {
+    backgroundColor: '#161616',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   splitRow: {
     flexDirection: 'row',

@@ -21,9 +21,10 @@ interface MediaToolPanelProps {
   api: MediaEditApi;
   panel: MediaPanel;
   tone?: 'dark' | 'light';
+  thumbnail?: any;
 }
 
-export function MediaToolPanel({ src, api, panel, tone = 'light' }: MediaToolPanelProps) {
+export function MediaToolPanel({ src, api, panel, tone = 'light', thumbnail }: MediaToolPanelProps) {
   const { colors } = useTheme();
   const dark = tone === 'dark';
   const labelMuted = dark ? 'rgba(255, 255, 255, 0.65)' : colors.muted;
@@ -60,6 +61,7 @@ export function MediaToolPanel({ src, api, panel, tone = 'light' }: MediaToolPan
                   style={styles.fullSize}
                   textScale={0.3}
                   isThumbnail={true}
+                  thumbnail={thumbnail}
                   muted={true}
                 />
               </View>
@@ -106,6 +108,7 @@ export function MediaToolPanel({ src, api, panel, tone = 'light' }: MediaToolPan
                   style={styles.fullSize}
                   textScale={0.3}
                   isThumbnail={true}
+                  thumbnail={thumbnail}
                   muted={true}
                 />
               </View>

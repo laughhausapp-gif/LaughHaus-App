@@ -133,6 +133,7 @@ export default function EditorScreen() {
   const [sound, setSound] = useState<string | null>(null);
   const [volume, setVolume] = useState({ original: 80, sound: 60 });
   const [isPaused, setIsPaused] = useState(false);
+  const [clipThumbnails, setClipThumbnails] = useState<Record<string, any>>({});
 
   useEffect(() => {
     const currentSrc = params.src;
@@ -235,11 +236,19 @@ export default function EditorScreen() {
       firstSrc.startsWith('data:image/');
 
     const clipTrim = trim[firstClip.id];
+    const firstThumb = firstClip?.id ? clipThumbnails[firstClip.id] : undefined;
+    const thumbUri =
+      typeof firstThumb === 'string'
+        ? firstThumb
+        : typeof firstThumb?.uri === 'string'
+        ? firstThumb.uri
+        : undefined;
 
     router.push({
       pathname: '/post',
       params: {
         src: firstSrc,
+        thumbnail: thumbUri,
         kind: isPhoto ? 'photo' : 'video',
         filter: api.edit.filter,
         effect: api.edit.effect,
@@ -342,6 +351,14 @@ export default function EditorScreen() {
                   );
                 }
               }}
+              onThumbnailGenerated={(thumb) => {
+                if (clip && thumb) {
+                  setClipThumbnails((prev) => {
+                    if (prev[clip.id]) return prev;
+                    return { ...prev, [clip.id]: thumb };
+                  });
+                }
+              }}
               selectedText={api.selectedText}
               onSelectText={api.setSelectedText}
               onMoveText={(id, x, y) => api.updateText(id, { x, y })}
@@ -427,6 +444,7 @@ export default function EditorScreen() {
                   style={{ width: '100%', height: '100%' }}
                   textScale={0.3}
                   isThumbnail
+                  thumbnail={clipThumbnails[item.id]}
                 />
                 <Text style={styles.timelineDurationText}>{fmt(clipDur)}</Text>
               </Pressable>
@@ -477,6 +495,7 @@ export default function EditorScreen() {
               api={api}
               panel={tool as MediaPanel}
               tone="dark"
+              thumbnail={clip ? clipThumbnails[clip.id] : undefined}
             />
           )}
 

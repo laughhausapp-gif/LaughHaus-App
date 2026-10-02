@@ -106,6 +106,7 @@ export default function PostCreateScreen() {
 
   const params = useLocalSearchParams<{
     src?: string;
+    thumbnail?: string;
     kind?: 'video' | 'photo';
     filter?: string;
     effect?: string;
@@ -348,6 +349,7 @@ export default function PostCreateScreen() {
                   style={{ width: '100%', height: '100%' }}
                   textScale={0.25}
                   isThumbnail={true}
+                  thumbnail={params.thumbnail}
                   muted={true}
                 />
                 <View style={styles.editBadge}>
