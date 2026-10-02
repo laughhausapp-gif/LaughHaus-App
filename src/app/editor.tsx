@@ -32,7 +32,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
-import { ensureReadableLocalFile } from '../services/api/client';
+import { ensureReadableLocalFile, normalizeLocalMediaUri } from '../services/api/client';
 import { MediaCanvas } from '../components/media/MediaCanvas';
 import { MediaPanel, MediaToolPanel } from '../components/media/MediaToolPanel';
 import { useMediaEdit } from '../hooks/useMediaEdit';
@@ -120,7 +120,7 @@ export default function EditorScreen() {
   const initialSeconds = params.duration ? parseFloat(params.duration) || 15 : 15;
   const [clips, setClips] = useState<Clip[]>(() => {
     if (params.src) {
-      return [{ id: 'c1', src: params.src, seconds: initialSeconds }];
+      return [{ id: 'c1', src: normalizeLocalMediaUri(params.src), seconds: initialSeconds }];
     }
     return [];
   });
@@ -137,9 +137,10 @@ export default function EditorScreen() {
   useEffect(() => {
     const currentSrc = params.src;
     if (currentSrc) {
+      const normalized = normalizeLocalMediaUri(currentSrc);
       setClips((prev) => {
-        if (prev.length === 1 && prev[0].src === currentSrc) return prev;
-        return [{ id: `c_${Date.now()}`, src: currentSrc, seconds: initialSeconds }];
+        if (prev.length === 1 && prev[0].src === normalized) return prev;
+        return [{ id: `c_${Date.now()}`, src: normalized, seconds: initialSeconds }];
       });
     }
   }, [params.src, initialSeconds]);

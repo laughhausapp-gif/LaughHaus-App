@@ -41,9 +41,24 @@ export interface DirectUploadResult {
  * whitelist stores URL-encoded paths (%40username).
  */
 export function normalizeLocalMediaUri(uri: string): string {
-  if (!uri || !uri.startsWith('file://')) return uri;
-  if (Platform.OS === 'android' && uri.includes('/ExperienceData/@')) {
-    return uri.replace('/ExperienceData/@', '/ExperienceData/%40');
+  if (!uri || typeof uri !== 'string' || !uri.startsWith('file://')) return uri;
+  if (Platform.OS === 'android' && uri.includes('/ExperienceData/')) {
+    let normalized = uri;
+    // Undo any previous partial replacements:
+    normalized = normalized.replace('/ExperienceData/%2540', '/ExperienceData/%40');
+    normalized = normalized.replace('/ExperienceData/@', '/ExperienceData/%40');
+    normalized = normalized.replace(/%252F/g, '%2F');
+
+    // On Android Expo Go, the on-disk directory for the experience is literally URL-encoded,
+    // e.g. "/ExperienceData/%40twoonetech%2FlaughhausNew-app/".
+    // When Android's Uri.parse(uri).getPath() is executed by ExoPlayer (VideoView) or Kotlin FileSystem,
+    // it automatically URL-decodes %40 -> @ and %2F -> /.
+    // If %2F is decoded into a slash /, Java looks for a subfolder named "laughhausNew-app" inside "@twoonetech",
+    // which throws ENOENT (No such file or directory).
+    // Escaping the percent signs as %25 ensures Uri.getPath() resolves to the exact on-disk directory name!
+    normalized = normalized.replace('/ExperienceData/%40', '/ExperienceData/%2540');
+    normalized = normalized.replace(/%2F/g, '%252F');
+    return normalized;
   }
   return uri;
 }
@@ -61,19 +76,10 @@ export async function ensureReadableLocalFile(rawUri: string, ext = 'mp4'): Prom
     return rawUri;
   }
 
-  // 1. Keep %40 on Android ExperienceData (Expo Go's security whitelist requires %40, not decoded @)
-  const normalizedRaw = normalizeLocalMediaUri(rawUri);
-
-  // 2. Check if the file is already accessible and valid
-  try {
-    const directInfo = await FileSystem.getInfoAsync(normalizedRaw);
-    if (directInfo.exists && (directInfo as any).size > 0) {
-      return normalizedRaw;
-    }
-  } catch {}
+  const normalized = normalizeLocalMediaUri(rawUri);
 
   const baseDir = FileSystem.documentDirectory || FileSystem.cacheDirectory;
-  if (!baseDir) return normalizedRaw;
+  if (!baseDir) return normalized;
 
   const uploadsDir = `${baseDir}uploads/`;
   try {
@@ -83,9 +89,9 @@ export async function ensureReadableLocalFile(rawUri: string, ext = 'mp4'): Prom
     }
   } catch {}
 
-  // If already in uploads directory and exists, return normalized URI
-  if (normalizedRaw.startsWith(uploadsDir)) {
-    return normalizedRaw;
+  // If already in uploads directory, return normalized URI
+  if (normalized.startsWith(uploadsDir)) {
+    return normalized;
   }
 
   // Generate unique destination in app persistent storage
@@ -93,22 +99,19 @@ export async function ensureReadableLocalFile(rawUri: string, ext = 'mp4'): Prom
   const dest = `${uploadsDir}laughhaus_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${cleanExt}`;
 
   // Try candidate URIs for copying:
-  const candidates: string[] = [normalizedRaw];
-  if (normalizedRaw.includes('%40')) {
-    candidates.push(normalizedRaw.replace(/%40/g, '@'));
-  }
+  const candidates: string[] = [normalized, rawUri];
 
   for (const source of candidates) {
     try {
       await FileSystem.copyAsync({ from: source, to: dest });
-      const check = await FileSystem.getInfoAsync(dest).catch(() => ({ exists: false } as any));
+      const check = await FileSystem.getInfoAsync(normalizeLocalMediaUri(dest)).catch(() => ({ exists: false } as any));
       if (check.exists && (check as any).size > 0) {
         return normalizeLocalMediaUri(dest);
       }
     } catch {}
   }
 
-  return normalizedRaw;
+  return normalized;
 }
 
 export class ApiClient {
@@ -485,11 +488,11 @@ export class ApiClient {
                 const parsed = JSON.parse(uploadResult.body);
                 if (parsed.message) msg = parsed.message;
               } catch {}
-              console.warn('uploadAsync returned non-2xx status, trying FormData fallback:', msg);
+              console.warn('uploadAsync returned non-2xx status, trying XMLHttpRequest fallback:', msg);
             }
           } catch (uploadAsyncErr: any) {
             console.warn(
-              'FileSystem.uploadAsync failed, falling back to standard FormData fetch:',
+              'FileSystem.uploadAsync failed, falling back to XMLHttpRequest:',
               uploadAsyncErr?.message || uploadAsyncErr
             );
           }
@@ -499,36 +502,53 @@ export class ApiClient {
           return uploadedResult;
         }
 
-        // 2. FormData fallback using standard React Native fetch (works reliably across Android/iOS)
+        // 2. XMLHttpRequest fallback using React Native's native OkHttp / NSURLSession networking
+        // (Bypasses Expo's WinterCG fetch which throws "Unsupported FormDataPart implementation")
         const type = kind === 'photo' ? 'image/jpeg' : 'video/mp4';
-        const formData = new FormData();
-        formData.append('file', {
-          uri: uploadUri,
-          name: `laughhaus_${Date.now()}.${ext}`,
-          type,
-        } as any);
+        const filename = `laughhaus_${Date.now()}.${ext}`;
 
-        for (const [key, value] of Object.entries(parameters)) {
-          formData.append(key, value);
-        }
+        const xhrResult = await new Promise<any>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', uploadUrl);
+          xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+          xhr.timeout = 300000; // 5 minute timeout for video uploads
 
-        const response = await fetch(uploadUrl, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          body: formData,
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                resolve(JSON.parse(xhr.responseText));
+              } catch {
+                resolve({ success: true, text: xhr.responseText });
+              }
+            } else {
+              let msg = `Upload failed (${xhr.status})`;
+              try {
+                const parsed = JSON.parse(xhr.responseText);
+                if (parsed.message) msg = parsed.message;
+              } catch {}
+              reject(new Error(msg));
+            }
+          };
+
+          xhr.onerror = () => reject(new Error('Network error uploading file to server'));
+          xhr.ontimeout = () => reject(new Error('Upload to server timed out'));
+
+          const formData = new FormData();
+          formData.append('file', {
+            uri: uploadUri,
+            name: filename,
+            type,
+          } as any);
+
+          for (const [key, value] of Object.entries(parameters)) {
+            formData.append(key, value);
+          }
+
+          xhr.send(formData);
         });
 
-        if (response.ok) {
-          return await response.json();
-        } else {
-          let errText = await response.text();
-          try {
-            const parsed = JSON.parse(errText);
-            if (parsed.message) errText = parsed.message;
-          } catch {}
-          throw new Error(`Upload failed (${response.status}): ${errText}`);
+        if (xhrResult) {
+          return xhrResult;
         }
       } catch (err: any) {
         lastError = err;

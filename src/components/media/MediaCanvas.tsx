@@ -13,6 +13,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { Sparkles } from 'lucide-react-native';
 import { MediaEdit, TextLayer } from '../../types/media';
 import { resolveAsset } from '../../data/assets';
+import { normalizeLocalMediaUri } from '../../services/api/client';
 
 interface MediaCanvasProps {
   src: string;
@@ -47,7 +48,8 @@ function VideoLayer({
   trim?: [number, number];
   onDurationChange?: (duration: number) => void;
 }) {
-  const player = useVideoPlayer(src, (p) => {
+  const safeSrc = normalizeLocalMediaUri(src);
+  const player = useVideoPlayer(safeSrc, (p) => {
     p.loop = true;
     p.timeUpdateEventInterval = 0.25;
     p.muted = Boolean(muted);
@@ -62,13 +64,13 @@ function VideoLayer({
 
   // Ensure player updates immediately if src prop changes
   React.useEffect(() => {
-    if (!player || !src) return;
+    if (!player || !safeSrc) return;
     try {
-      player.replaceAsync(src).then(() => {
+      player.replaceAsync(safeSrc).then(() => {
         if (!paused) player.play();
       }).catch(() => {});
     } catch {}
-  }, [player, src, paused]);
+  }, [player, safeSrc, paused]);
 
   React.useEffect(() => {
     if (!player) return;

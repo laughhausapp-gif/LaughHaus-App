@@ -28,7 +28,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
-import { ensureReadableLocalFile } from '../services/api/client';
+import { ensureReadableLocalFile, normalizeLocalMediaUri } from '../services/api/client';
 import { MediaCanvas } from '../components/media/MediaCanvas';
 import { defaultEdit, mediaEffects, mediaFilters } from '../data/mediaFilters';
 import { EffectId } from '../types/media';
@@ -153,7 +153,7 @@ export default function CameraScreen() {
       return await ensureReadableLocalFile(sourceUri, 'mp4');
     } catch (err) {
       console.warn('Could not copy clip to documentDirectory:', err);
-      return sourceUri;
+      return normalizeLocalMediaUri(sourceUri);
     }
   };
 
