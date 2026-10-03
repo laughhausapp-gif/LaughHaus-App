@@ -728,6 +728,7 @@ export class ApiClient {
       caption?: string;
       soundTitle?: string;
       soundAuthor?: string;
+      soundId?: string;
       tags?: string[];
       mentions?: string[];
       mediaEdit?: any;

@@ -303,7 +303,12 @@ export default function UserProfileScreen() {
             {fetchedVideos.map((video) => (
               <Pressable
                 key={video.id}
-                onPress={() => router.push(`/video/${video.id}` as any)}
+                onPress={() =>
+                  router.push({
+                    pathname: '/video/[id]',
+                    params: { id: video.id, userId: liveUser?.id || id },
+                  } as any)
+                }
                 style={styles.gridCard}
               >
                 <Image

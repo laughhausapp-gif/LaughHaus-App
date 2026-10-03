@@ -109,6 +109,9 @@ export default function EditorScreen() {
     effect?: string;
     kind?: 'video' | 'photo';
     duration?: string;
+    soundId?: string;
+    soundTitle?: string;
+    soundAuthor?: string;
   }>();
 
   const api = useMediaEdit({
@@ -255,6 +258,10 @@ export default function EditorScreen() {
         trim: clipTrim ? JSON.stringify(clipTrim) : undefined,
         texts: api.edit.texts && api.edit.texts.length > 0 ? JSON.stringify(api.edit.texts) : undefined,
         adjustments: api.edit.adjust ? JSON.stringify(api.edit.adjust) : undefined,
+        soundId: params.soundId,
+        soundTitle: sound || params.soundTitle,
+        soundAuthor: params.soundAuthor,
+        aspectRatio: ratio,
       },
     });
   };

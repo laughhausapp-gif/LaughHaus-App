@@ -51,7 +51,8 @@
           "microphonePermission": "LaughHaus needs access to your microphone to record audio.",
           "recordAudioAndroid": true
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

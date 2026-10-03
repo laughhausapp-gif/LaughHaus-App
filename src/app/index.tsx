@@ -13,6 +13,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { resolveAsset } from '../data/assets';
 import { TAGLINE } from '../data/brand';
 import { api } from '../services/api/client';
@@ -20,11 +21,18 @@ import { useApp } from '../contexts/AppContext';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HAS_VISITED_KEY = 'laughhaus.has_visited';
+const ONBOARDING_VIDEO = require('../../assets/images/LaughHaus-onboarding-screen.mp4');
 
 export default function SplashScreen() {
   const insets = useSafeAreaInsets();
   const { signedIn, isAuthReady } = useApp();
   const [checking, setChecking] = useState(true);
+
+  const player = useVideoPlayer(ONBOARDING_VIDEO, (p) => {
+    p.loop = true;
+    p.muted = true;
+    p.play();
+  });
 
   useEffect(() => {
     let mounted = true;
@@ -81,12 +89,12 @@ export default function SplashScreen() {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      {/* Background Smiling Photo (3 Friends Laughing) */}
-      <Image
-        source={resolveAsset('LaughHaus_Fun.png')}
+      {/* Background Onboarding Video */}
+      <VideoView
+        player={player}
         style={StyleSheet.absoluteFill}
         contentFit="cover"
-        contentPosition={{ top: '30%', left: '50%' }}
+        nativeControls={false}
       />
 
       {/* Subtle Dark Overlay */}

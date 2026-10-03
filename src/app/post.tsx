@@ -113,6 +113,10 @@ export default function PostCreateScreen() {
     trim?: string;
     texts?: string;
     adjustments?: string;
+    soundId?: string;
+    soundTitle?: string;
+    soundAuthor?: string;
+    aspectRatio?: string;
   }>();
 
   const isDetectedPhoto =
@@ -154,6 +158,10 @@ export default function PostCreateScreen() {
       trim: parsedTrim,
       texts: parsedTexts,
       adjust: parsedAdjust,
+      ratio: params.aspectRatio,
+      soundId: params.soundId,
+      soundTitle: params.soundTitle,
+      soundAuthor: params.soundAuthor,
     },
   };
 

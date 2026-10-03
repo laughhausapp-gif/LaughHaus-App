@@ -23,6 +23,10 @@ import {
   Check,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as MediaLibrary from 'expo-media-library';
+import * as Sharing from 'expo-sharing';
+import * as Clipboard from 'expo-clipboard';
 import { BottomSheet } from '../ui/BottomSheet';
 import { Avatar } from '../ui/Avatar';
 import { Video } from '../../types';
@@ -30,6 +34,14 @@ import { removeRegisteredVideo } from '../../data/videos';
 import { api } from '../../services/api/client';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
+import {
+  userInteractions,
+  recordUserRepost,
+  recordUserSave,
+  recordNotInterested,
+  recordBlockedUser,
+  recordReportedVideo,
+} from '../../data/userInteractions';
 
 interface ShareSheetProps {
   open: boolean;
@@ -70,6 +82,45 @@ const FALLBACK_FRIENDS: ShareFriend[] = [
     avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400&auto=format&fit=crop&q=80',
   },
 ];
+
+async function saveMediaToGallery(video?: Video, toast?: (msg: string) => void) {
+  if (!video) return;
+  const mediaUrl = video.videoUri || video.poster;
+  if (!mediaUrl) {
+    toast?.('No media available to download');
+    return;
+  }
+  toast?.('Saving media to device...');
+  try {
+    const isPhoto = video.kind === 'photo' || !video.videoUri;
+    const ext = isPhoto ? 'jpg' : 'mp4';
+    const filename = `laughhaus_${video.id}_${Date.now()}.${ext}`;
+    const targetUri = `${FileSystem.cacheDirectory}${filename}`;
+
+    let localUri = mediaUrl;
+    if (mediaUrl.startsWith('http')) {
+      const downloadRes = await FileSystem.downloadAsync(mediaUrl, targetUri);
+      localUri = downloadRes.uri;
+    }
+
+    const { status } = await MediaLibrary.requestPermissionsAsync();
+    if (status === 'granted') {
+      await MediaLibrary.createAssetAsync(localUri);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast?.(isPhoto ? 'Photo saved to camera roll!' : 'Video saved to camera roll!');
+    } else {
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(localUri);
+      } else {
+        toast?.('Permission denied to save media');
+      }
+    }
+  } catch (err: any) {
+    console.warn('Download error:', err);
+    toast?.('Could not save media: ' + (err?.message || 'unknown error'));
+  }
+}
 
 export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
   const { colors } = useTheme();
@@ -216,10 +267,45 @@ export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
     });
   };
 
-  const handleAction = (label: string, actionToast: string) => {
+  const handleCopyLink = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     onClose();
-    toast(actionToast);
+    const shareUrl = video?.id ? `https://laughhaus.app/video/${video.id}` : 'https://laughhaus.app';
+    await Clipboard.setStringAsync(shareUrl);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    toast('Link copied to clipboard!');
+  };
+
+  const handleRepost = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onClose();
+    if (!video) return;
+    guard(() => {
+      const isReposted = !userInteractions.reposted.has(video.id);
+      recordUserRepost(video, isReposted);
+      api.toggleRepost(video.id).catch(() => {});
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast(isReposted ? 'Reposted to your profile!' : 'Repost removed');
+    });
+  };
+
+  const handleSave = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onClose();
+    if (!video) return;
+    guard(() => {
+      const isSaved = !userInteractions.saved.has(video.id);
+      recordUserSave(video, isSaved);
+      api.toggleBookmark(video.id).catch(() => {});
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast(isSaved ? 'Saved to collections!' : 'Removed from collections');
+    });
+  };
+
+  const handleDownload = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onClose();
+    saveMediaToGallery(video, toast);
   };
 
   return (
@@ -359,40 +445,28 @@ export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, gap: 16, paddingBottom: 16 }}
         >
-          <Pressable
-            onPress={() => handleAction('copy', 'Link copied to clipboard')}
-            style={styles.actionItem}
-          >
+          <Pressable onPress={handleCopyLink} style={styles.actionItem}>
             <View style={[styles.iconCircle, { backgroundColor: colors.surface2 }]}>
               <Link size={20} color={colors.ink} />
             </View>
             <Text style={[styles.actionLabel, { color: colors.ink }]}>Copy link</Text>
           </Pressable>
 
-          <Pressable
-            onPress={() => handleAction('repost', 'Reposted to your profile')}
-            style={styles.actionItem}
-          >
+          <Pressable onPress={handleRepost} style={styles.actionItem}>
             <View style={[styles.iconCircle, { backgroundColor: colors.surface2 }]}>
               <Repeat2 size={20} color={colors.ink} />
             </View>
             <Text style={[styles.actionLabel, { color: colors.ink }]}>Repost</Text>
           </Pressable>
 
-          <Pressable
-            onPress={() => handleAction('save', 'Saved to collections')}
-            style={styles.actionItem}
-          >
+          <Pressable onPress={handleSave} style={styles.actionItem}>
             <View style={[styles.iconCircle, { backgroundColor: colors.surface2 }]}>
               <Bookmark size={20} color={colors.ink} />
             </View>
             <Text style={[styles.actionLabel, { color: colors.ink }]}>Save</Text>
           </Pressable>
 
-          <Pressable
-            onPress={() => handleAction('download', 'Saving video to camera roll...')}
-            style={styles.actionItem}
-          >
+          <Pressable onPress={handleDownload} style={styles.actionItem}>
             <View style={[styles.iconCircle, { backgroundColor: colors.surface2 }]}>
               <Download size={20} color={colors.ink} />
             </View>
@@ -409,9 +483,22 @@ interface MoreSheetProps {
   onClose: () => void;
   video?: Video;
   onDelete?: (videoId: string) => void;
+  onNotInterested?: (videoId: string) => void;
+  onReport?: (videoId: string) => void;
+  onToggleMute?: () => void;
+  onBlockUser?: (userId: string) => void;
 }
 
-export function MoreSheet({ open, onClose, video, onDelete }: MoreSheetProps) {
+export function MoreSheet({
+  open,
+  onClose,
+  video,
+  onDelete,
+  onNotInterested,
+  onReport,
+  onToggleMute,
+  onBlockUser,
+}: MoreSheetProps) {
   const { colors } = useTheme();
   const { toast, user } = useApp();
 
@@ -419,10 +506,82 @@ export function MoreSheet({ open, onClose, video, onDelete }: MoreSheetProps) {
     user?.id && video?.userId && (user.id === video.userId || user.username === video.userId)
   );
 
-  const handleAction = (message: string) => {
+  const handleDownload = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onClose();
+    saveMediaToGallery(video, toast);
+  };
+
+  const handleNotInterested = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     onClose();
-    toast(message);
+    if (video?.id) {
+      recordNotInterested(video.id);
+      onNotInterested?.(video.id);
+    }
+    toast('We will show fewer videos like this');
+  };
+
+  const handleReport = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Alert.alert(
+      'Report Video',
+      'Please select the reason for reporting this video:',
+      [
+        {
+          text: 'Inappropriate content',
+          onPress: () => submitReport('inappropriate'),
+        },
+        {
+          text: 'Spam or misleading',
+          onPress: () => submitReport('spam'),
+        },
+        {
+          text: 'Harassment or hate speech',
+          onPress: () => submitReport('harassment'),
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ]
+    );
+  };
+
+  const submitReport = (reason: string) => {
+    onClose();
+    if (video?.id) {
+      recordReportedVideo(video.id);
+      onReport?.(video.id);
+    }
+    toast('Thank you for reporting. We will review this video.');
+  };
+
+  const handleMute = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onClose();
+    onToggleMute?.();
+    toast('Audio toggled');
+  };
+
+  const handleBlockUser = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Alert.alert(
+      'Block User',
+      'Are you sure you want to block this user? You will no longer see their videos.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Block',
+          style: 'destructive',
+          onPress: () => {
+            onClose();
+            if (video?.userId) {
+              recordBlockedUser(video.userId);
+              onBlockUser?.(video.userId);
+            }
+            toast('User blocked');
+          },
+        },
+      ]
+    );
   };
 
   const handleDelete = () => {
@@ -469,7 +628,7 @@ export function MoreSheet({ open, onClose, video, onDelete }: MoreSheetProps) {
             </Pressable>
 
             <Pressable
-              onPress={() => handleAction('Saving video to camera roll...')}
+              onPress={handleDownload}
               style={[styles.moreRow, { borderBottomColor: 'transparent' }]}
             >
               <Download size={20} color={colors.ink} />
@@ -479,7 +638,7 @@ export function MoreSheet({ open, onClose, video, onDelete }: MoreSheetProps) {
         ) : (
           <>
             <Pressable
-              onPress={() => handleAction('We will show fewer videos like this')}
+              onPress={handleNotInterested}
               style={[styles.moreRow, { borderBottomColor: colors.line }]}
             >
               <EyeOff size={20} color={colors.ink} />
@@ -487,7 +646,7 @@ export function MoreSheet({ open, onClose, video, onDelete }: MoreSheetProps) {
             </Pressable>
 
             <Pressable
-              onPress={() => handleAction('Thank you for reporting this video')}
+              onPress={handleReport}
               style={[styles.moreRow, { borderBottomColor: colors.line }]}
             >
               <Flag size={20} color={colors.brand} />
@@ -495,7 +654,7 @@ export function MoreSheet({ open, onClose, video, onDelete }: MoreSheetProps) {
             </Pressable>
 
             <Pressable
-              onPress={() => handleAction('User muted')}
+              onPress={handleMute}
               style={[styles.moreRow, { borderBottomColor: colors.line }]}
             >
               <VolumeX size={20} color={colors.ink} />
@@ -503,7 +662,7 @@ export function MoreSheet({ open, onClose, video, onDelete }: MoreSheetProps) {
             </Pressable>
 
             <Pressable
-              onPress={() => handleAction('Account blocked')}
+              onPress={handleBlockUser}
               style={[styles.moreRow, { borderBottomColor: 'transparent' }]}
             >
               <UserX size={20} color={colors.brand} />

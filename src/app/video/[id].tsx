@@ -1,5 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, Pressable, StatusBar, Platform, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  View,
+  StyleSheet,
+  Pressable,
+  StatusBar,
+  Platform,
+  ActivityIndicator,
+  FlatList,
+  Dimensions,
+  ViewToken,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
@@ -12,12 +22,17 @@ import { formatBackendUser } from '../../contexts/AppContext';
 import { api } from '../../services/api/client';
 import { Video } from '../../types';
 
+const { height: WINDOW_HEIGHT } = Dimensions.get('window');
+
 export default function VideoDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, userId } = useLocalSearchParams<{ id: string; userId?: string }>();
   const initial = id ? getVideo(id) : null;
   const hasInitialMedia = Boolean(initial?.poster || initial?.videoUri);
-  const [video, setVideo] = useState<Video | null>(hasInitialMedia ? initial : null);
+
+  const [videosList, setVideosList] = useState<Video[]>(initial ? [initial] : []);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [loading, setLoading] = useState<boolean>(!hasInitialMedia);
+  const flatListRef = useRef<FlatList>(null);
 
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -28,46 +43,127 @@ export default function VideoDetailScreen() {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [screenHeight, setScreenHeight] = useState(WINDOW_HEIGHT);
 
+  // Load target video and creator's other videos
   useEffect(() => {
     if (!id) return;
     let isMounted = true;
 
-    api.getVideoById(id)
-      .then((data) => {
-        if (!isMounted || !data) return;
-        if (data.user) {
-          registerUser(formatBackendUser(data.user));
+    async function loadData() {
+      try {
+        let currentTarget = initial;
+        if (!currentTarget || !currentTarget.videoUri) {
+          const fetched = await api.getVideoById(id);
+          if (fetched && isMounted) {
+            if (fetched.user) registerUser(formatBackendUser(fetched.user));
+            currentTarget = formatBackendVideo(fetched);
+            registerVideo(currentTarget);
+          }
         }
-        const formatted = formatBackendVideo(data);
-        registerVideo(formatted);
-        setVideo(formatted);
-        api.recordView(id);
-      })
-      .catch((err) => {
-        console.warn('Could not load video details from API:', err?.message || err);
-      })
-      .finally(() => {
+
+        const effectiveUserId = userId || currentTarget?.userId;
+        if (effectiveUserId && isMounted) {
+          const userVideosData = await api.getUserVideos(effectiveUserId).catch(() => []);
+          if (Array.isArray(userVideosData) && userVideosData.length > 0 && isMounted) {
+            const formattedList = userVideosData.map(formatBackendVideo);
+            // Ensure target video is in list and find its index
+            let targetIdx = formattedList.findIndex((v) => v.id === id);
+            if (targetIdx === -1 && currentTarget) {
+              formattedList.unshift(currentTarget);
+              targetIdx = 0;
+            }
+            setVideosList(formattedList);
+            setActiveIndex(targetIdx >= 0 ? targetIdx : 0);
+            setTimeout(() => {
+              if (targetIdx > 0) {
+                flatListRef.current?.scrollToIndex({ index: targetIdx, animated: false });
+              }
+            }, 80);
+          } else if (currentTarget && isMounted) {
+            setVideosList([currentTarget]);
+          }
+        } else if (currentTarget && isMounted) {
+          setVideosList([currentTarget]);
+        }
+      } catch (err) {
+        console.warn('Could not load user video feed:', err);
+      } finally {
         if (isMounted) setLoading(false);
-      });
+      }
+    }
+
+    loadData();
+    api.recordView(id);
 
     return () => {
       isMounted = false;
     };
-  }, [id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, userId]);
+
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      if (viewableItems.length > 0 && viewableItems[0].index !== null) {
+        setActiveIndex(viewableItems[0].index);
+      }
+    },
+    []
+  );
+
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 50,
+  }).current;
+
+  const currentVideo = videosList[activeIndex] || videosList[0];
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        if (h > 0) setScreenHeight(h);
+      }}
+    >
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      {/* Video Content or Loading Indicator */}
-      {video ? (
-        <FeedVideo
-          video={video}
-          isActive={true}
-          onComments={() => setCommentsOpen(true)}
-          onShare={() => setShareOpen(true)}
-          onMore={() => setMoreOpen(true)}
+      {videosList.length > 0 ? (
+        <FlatList
+          ref={flatListRef}
+          data={videosList}
+          keyExtractor={(item) => item.id}
+          pagingEnabled
+          showsVerticalScrollIndicator={false}
+          snapToInterval={screenHeight}
+          snapToAlignment="start"
+          decelerationRate="fast"
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={viewabilityConfig}
+          windowSize={5}
+          initialNumToRender={2}
+          maxToRenderPerBatch={3}
+          removeClippedSubviews={false}
+          getItemLayout={(_, index) => ({
+            length: screenHeight,
+            offset: screenHeight * index,
+            index,
+          })}
+          onScrollToIndexFailed={(info) => {
+            setTimeout(() => {
+              flatListRef.current?.scrollToIndex({ index: info.index, animated: false });
+            }, 100);
+          }}
+          renderItem={({ item, index }) => (
+            <FeedVideo
+              video={item}
+              isActive={index === activeIndex}
+              shouldPreload={Math.abs(index - activeIndex) <= 1}
+              itemHeight={screenHeight}
+              onComments={() => setCommentsOpen(true)}
+              onShare={() => setShareOpen(true)}
+              onMore={() => setMoreOpen(true)}
+            />
+          )}
         />
       ) : loading ? (
         <View style={styles.loadingContainer}>
@@ -87,37 +183,46 @@ export default function VideoDetailScreen() {
       </View>
 
       {/* Sheets */}
-      {video && (
+      {currentVideo && (
         <>
           <CommentsSheet
             open={commentsOpen}
             onClose={() => setCommentsOpen(false)}
-            count={video.comments}
-            videoId={video.id}
+            count={currentVideo.comments}
+            videoId={currentVideo.id}
             onCommentAdded={(newCount) => {
-              setVideo((prev: any) => (prev ? { ...prev, comments: String(newCount) } : prev));
-            }}
-            onCommentCountSync={(newCount) => {
-              setVideo((prev: any) => {
-                if (!prev) return prev;
-                const curr = parseInt(String(prev.comments || '0').replace(/,/g, ''), 10) || 0;
-                if (curr === newCount) return prev;
-                return { ...prev, comments: String(newCount) };
-              });
+              setVideosList((prev) =>
+                prev.map((v) => (v.id === currentVideo.id ? { ...v, comments: String(newCount) } : v))
+              );
             }}
           />
           <ShareSheet
             open={shareOpen}
             onClose={() => setShareOpen(false)}
-            video={video}
+            video={currentVideo}
           />
           <MoreSheet
             open={moreOpen}
             onClose={() => setMoreOpen(false)}
-            video={video}
-            onDelete={() => {
+            video={currentVideo}
+            onDelete={(deletedId) => {
               setMoreOpen(false);
-              router.back();
+              setVideosList((prev) => prev.filter((v) => v.id !== deletedId));
+              if (videosList.length <= 1) {
+                router.back();
+              }
+            }}
+            onNotInterested={(notInterestedId) => {
+              setVideosList((prev) => prev.filter((v) => v.id !== notInterestedId));
+              if (videosList.length <= 1) {
+                router.back();
+              }
+            }}
+            onReport={(reportedId) => {
+              setVideosList((prev) => prev.filter((v) => v.id !== reportedId));
+              if (videosList.length <= 1) {
+                router.back();
+              }
             }}
           />
         </>

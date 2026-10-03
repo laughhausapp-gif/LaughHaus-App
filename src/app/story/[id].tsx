@@ -154,6 +154,7 @@ export default function StoryViewerScreen() {
     (id === 'me' || id === authUser?.id) && authUser && authUser.id !== 'guest' ? authUser : fallbackUser
   );
   const [stories, setStories] = useState<any[]>([]);
+  const [allStoryGroups, setAllStoryGroups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [storyIndex, setStoryIndex] = useState(0);
   const [replyText, setReplyText] = useState('');
@@ -161,6 +162,17 @@ export default function StoryViewerScreen() {
 
   const progressAnim = useRef(new Animated.Value(0)).current;
   const progressRef = useRef(0);
+
+  // Fetch all stories for progressive user transitions
+  useEffect(() => {
+    api.getStories()
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setAllStoryGroups(data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Load user profile and live stories
   useEffect(() => {
@@ -222,11 +234,24 @@ export default function StoryViewerScreen() {
         progressAnim.setValue(0);
         return prev + 1;
       } else {
+        // Move to next creator's stories if available
+        if (allStoryGroups.length > 0) {
+          const currentGroupIndex = allStoryGroups.findIndex(
+            (g) => g.user?.id === effectiveId || g.user?.id === id || (effectiveId === 'me' && g.user?.id === authUser?.id)
+          );
+          if (currentGroupIndex >= 0 && currentGroupIndex < allStoryGroups.length - 1) {
+            const nextGroup = allStoryGroups[currentGroupIndex + 1];
+            if (nextGroup?.user?.id) {
+              router.replace(`/story/${nextGroup.user.id}` as any);
+              return prev;
+            }
+          }
+        }
         router.back();
         return prev;
       }
     });
-  }, [stories.length, progressAnim]);
+  }, [stories.length, progressAnim, allStoryGroups, effectiveId, id, authUser?.id]);
 
   const handlePrev = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -236,12 +261,25 @@ export default function StoryViewerScreen() {
         progressAnim.setValue(0);
         return prev - 1;
       } else {
+        // If on the first story, navigate to previous user's story if available
+        if (allStoryGroups.length > 0) {
+          const currentGroupIndex = allStoryGroups.findIndex(
+            (g) => g.user?.id === effectiveId || g.user?.id === id || (effectiveId === 'me' && g.user?.id === authUser?.id)
+          );
+          if (currentGroupIndex > 0) {
+            const prevGroup = allStoryGroups[currentGroupIndex - 1];
+            if (prevGroup?.user?.id) {
+              router.replace(`/story/${prevGroup.user.id}` as any);
+              return 0;
+            }
+          }
+        }
         progressRef.current = 0;
         progressAnim.setValue(0);
         return 0;
       }
     });
-  }, [progressAnim]);
+  }, [progressAnim, allStoryGroups, effectiveId, id, authUser?.id]);
 
   const mediaUri =
     currentStory?.playbackUrl ||

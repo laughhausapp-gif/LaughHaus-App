@@ -11,7 +11,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   Camera,
   Music,
@@ -45,6 +45,11 @@ const sideTools = [
 ];
 
 export default function CameraScreen() {
+  const soundParams = useLocalSearchParams<{
+    soundId?: string;
+    soundTitle?: string;
+    soundAuthor?: string;
+  }>();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
@@ -201,6 +206,9 @@ export default function CameraScreen() {
         filter: liveFilter,
         effect: liveEffect,
         duration: String(recordedDuration),
+        soundId: soundParams.soundId,
+        soundTitle: soundParams.soundTitle,
+        soundAuthor: soundParams.soundAuthor,
       },
     });
   };
@@ -232,6 +240,9 @@ export default function CameraScreen() {
             filter: liveFilter,
             effect: liveEffect,
             duration: String(assetDuration),
+            soundId: soundParams.soundId,
+            soundTitle: soundParams.soundTitle,
+            soundAuthor: soundParams.soundAuthor,
           },
         });
       }
@@ -451,7 +462,9 @@ export default function CameraScreen() {
           style={styles.soundPill}
         >
           <Music size={14} color="#ffffff" />
-          <Text style={styles.soundPillText}>Add sound</Text>
+          <Text style={styles.soundPillText} numberOfLines={1}>
+            {soundParams.soundTitle || 'Add sound'}
+          </Text>
         </Pressable>
 
         <View style={{ width: 40 }} />

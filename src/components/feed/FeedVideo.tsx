@@ -7,6 +7,9 @@ import {
   Dimensions,
   Animated,
   ActivityIndicator,
+  AppState,
+  AppStateStatus,
+  Image as RNImage,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -44,6 +47,7 @@ interface FeedVideoProps {
   isActive: boolean;
   shouldPreload?: boolean;
   itemHeight?: number;
+  isMuted?: boolean;
   onComments: () => void;
   onShare: () => void;
   onMore: () => void;
@@ -55,6 +59,7 @@ export function FeedVideo({
   isActive,
   shouldPreload,
   itemHeight,
+  isMuted = false,
   onComments,
   onShare,
   onMore,
@@ -81,6 +86,30 @@ export function FeedVideo({
   const [repostsCount, setRepostsCount] = useState<number>(parseCount(video.reposts));
   const [following, setFollowing] = useState(creator.isFollowing ?? false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
+  const [hasLoadedFrame, setHasLoadedFrame] = useState(false);
+  const [isWide, setIsWide] = useState(
+    Boolean(
+      video.mediaEdit?.ratio === '16:9' ||
+      video.mediaEdit?.ratio === '1:1' ||
+      video.mediaEdit?.ratio === '4:3' ||
+      (typeof video.mediaEdit?.aspectRatio === 'number' && video.mediaEdit.aspectRatio > 0.8)
+    )
+  );
+
+  useEffect(() => {
+    setHasLoadedFrame(false);
+    if (video.poster && typeof video.poster === 'string' && (video.poster.startsWith('http') || video.poster.startsWith('file://'))) {
+      RNImage.getSize(
+        video.poster,
+        (width, height) => {
+          if (width && height && width / height > 0.8) {
+            setIsWide(true);
+          }
+        },
+        () => {}
+      );
+    }
+  }, [video.id, video.poster]);
 
   useEffect(() => {
     setLiked((video.isLiked ?? false) || userInteractions.liked.has(video.id));
@@ -196,8 +225,8 @@ export function FeedVideo({
   // Expo Video Player
   const player = useVideoPlayer(videoSource, (p) => {
     p.loop = true;
-    p.muted = !shouldPlay;
-    p.volume = shouldPlay ? 1 : 0;
+    p.muted = Boolean(isMuted) || !shouldPlay;
+    p.volume = isMuted || !shouldPlay ? 0 : 1;
     if (shouldPlay) {
       p.play();
     } else {
@@ -209,10 +238,36 @@ export function FeedVideo({
     if (!player) return;
     const sub = player.addListener('statusChange', ({ status }) => {
       setPlayerStatus(status);
+      if (status === 'readyToPlay') {
+        setHasLoadedFrame(true);
+      }
     });
     setPlayerStatus(player.status);
+    if (player.status === 'readyToPlay') {
+      setHasLoadedFrame(true);
+    }
     return () => sub.remove();
   }, [player]);
+
+  // Handle AppState changes (minimize and return to foreground)
+  useEffect(() => {
+    const handleAppStateChange = (nextAppState: AppStateStatus) => {
+      if (nextAppState === 'active') {
+        if (shouldPlay && isPlaying) {
+          try {
+            player.play();
+          } catch {}
+        }
+      } else if (nextAppState.match(/inactive|background/)) {
+        try {
+          player.pause();
+        } catch {}
+      }
+    };
+
+    const sub = AppState.addEventListener('change', handleAppStateChange);
+    return () => sub.remove();
+  }, [shouldPlay, isPlaying, player]);
 
   // Auto-retry if video stream had a temporary error (e.g., Cloudflare encoding)
   useEffect(() => {
@@ -236,8 +291,8 @@ export function FeedVideo({
       return;
     }
     if (shouldPlay) {
-      player.muted = false;
-      player.volume = 1;
+      player.muted = Boolean(isMuted);
+      player.volume = isMuted ? 0 : 1;
       player.play();
       setIsPlaying(true);
     } else {
@@ -246,7 +301,7 @@ export function FeedVideo({
       player.volume = 0;
       setIsPlaying(false);
     }
-  }, [shouldPlay, player, isPhoto]);
+  }, [shouldPlay, player, isPhoto, isMuted]);
 
   useEffect(() => {
     return () => {
@@ -272,7 +327,7 @@ export function FeedVideo({
   // Handle single tap to toggle play/pause, double tap to like
   const handlePressVideo = () => {
     const now = Date.now();
-    const DOUBLE_PRESS_DELAY = 280;
+    const DOUBLE_PRESS_DELAY = 200;
 
     if (now - lastTapRef.current < DOUBLE_PRESS_DELAY) {
       lastTapRef.current = 0;
@@ -405,6 +460,8 @@ export function FeedVideo({
   const effectiveSavedCount = Math.max(savedCount, parseCount(video.saves || 0));
   const effectiveRepostsCount = Math.max(repostsCount, parseCount(video.reposts || 0));
 
+  const fitMode = isWide ? 'contain' : 'cover';
+
   return (
     <View style={[styles.container, itemHeight ? { height: itemHeight } : null]}>
       {/* Video / Poster Background */}
@@ -413,7 +470,7 @@ export function FeedVideo({
           <Image
             source={resolveAsset(video.poster)}
             style={StyleSheet.absoluteFill}
-            contentFit="cover"
+            contentFit={fitMode}
           />
         ) : (
           <>
@@ -421,18 +478,18 @@ export function FeedVideo({
               <VideoView
                 player={player}
                 style={StyleSheet.absoluteFill}
-                contentFit="cover"
+                contentFit={fitMode}
                 nativeControls={false}
               />
             )}
-            {/* Fallback poster while loading, paused, dormant, or if stream error */}
+            {/* Fallback poster while loading, dormant, or if stream error */}
             <Image
               source={resolveAsset(video.poster)}
               style={[
                 StyleSheet.absoluteFill,
-                { opacity: shouldLoadSource && isPlaying && playerStatus === 'readyToPlay' ? 0 : 1 },
+                { opacity: hasLoadedFrame && playerStatus !== 'error' ? 0 : 1 },
               ]}
-              contentFit="cover"
+              contentFit={fitMode}
             />
             {shouldLoadSource && playerStatus === 'error' && (
               <View style={styles.processingBadge}>

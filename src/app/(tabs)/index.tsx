@@ -57,6 +57,7 @@ export default function HomeScreen() {
   const [liveStories, setLiveStories] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [feedLoading, setFeedLoading] = useState(true);
+  const [mutedVideoIds, setMutedVideoIds] = useState<Set<string>>(new Set());
 
   const loadFeed = useCallback(async () => {
     try {
@@ -148,7 +149,7 @@ export default function HomeScreen() {
   );
 
   const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 70,
+    itemVisiblePercentThreshold: 50,
   }).current;
 
   const handleTabPress = (tab: FeedTab) => {
@@ -200,7 +201,7 @@ export default function HomeScreen() {
         windowSize={5}
         initialNumToRender={2}
         maxToRenderPerBatch={3}
-        removeClippedSubviews={Platform.OS === 'android'}
+        removeClippedSubviews={false}
         getItemLayout={(_, index) => ({
           length: feedHeight,
           offset: feedHeight * index,
@@ -212,6 +213,7 @@ export default function HomeScreen() {
             isActive={index === activeIndex}
             shouldPreload={Math.abs(index - activeIndex) <= 1}
             itemHeight={feedHeight}
+            isMuted={mutedVideoIds.has(item.id)}
             onComments={() => {
               setActiveVideo(item);
               setCommentsOpen(true);
@@ -429,6 +431,28 @@ export default function HomeScreen() {
             onDelete={(deletedId) => {
               setLiveVideos((prev) => prev.filter((v) => v.id !== deletedId));
               setMoreOpen(false);
+            }}
+            onNotInterested={(id) => {
+              setLiveVideos((prev) => prev.filter((v) => v.id !== id));
+            }}
+            onReport={(id) => {
+              setLiveVideos((prev) => prev.filter((v) => v.id !== id));
+            }}
+            onBlockUser={(userId) => {
+              setLiveVideos((prev) => prev.filter((v) => v.userId !== userId));
+            }}
+            onToggleMute={() => {
+              if (activeVideo?.id) {
+                setMutedVideoIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(activeVideo.id)) {
+                    next.delete(activeVideo.id);
+                  } else {
+                    next.add(activeVideo.id);
+                  }
+                  return next;
+                });
+              }
             }}
           />
         </>

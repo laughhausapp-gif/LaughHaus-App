@@ -12,7 +12,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
-import { ArrowLeft, Bookmark, Music, Play, Video } from 'lucide-react-native';
+import { ArrowLeft, Bookmark, Play } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Button } from '../../components/ui/Button';
 import { sounds } from '../../data/discover';
@@ -94,7 +94,14 @@ export default function SoundScreen() {
             fullWidth
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-              router.push('/create' as any);
+              router.push({
+                pathname: '/camera',
+                params: {
+                  soundId: sound.id,
+                  soundTitle: sound.title,
+                  soundAuthor: sound.author,
+                },
+              } as any);
             }}
           >
             Use this sound

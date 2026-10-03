@@ -232,7 +232,10 @@ export default function ProfileScreen() {
           text: 'Watch Video',
           onPress: () => {
             formatBackendVideo(v);
-            router.push(`/video/${v.id}` as any);
+            router.push({
+              pathname: '/video/[id]',
+              params: { id: v.id, userId: user?.id || 'me' },
+            } as any);
           },
         },
         {
@@ -677,7 +680,10 @@ export default function ProfileScreen() {
                 key={video.id}
                 onPress={() => {
                   formatBackendVideo(video);
-                  router.push(`/video/${video.id}` as any);
+                  router.push({
+                    pathname: '/video/[id]',
+                    params: { id: video.id, userId: user?.id || 'me' },
+                  } as any);
                 }}
                 onLongPress={() => handleVideoLongPress(video)}
                 style={styles.gridCard}

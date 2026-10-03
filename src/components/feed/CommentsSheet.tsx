@@ -56,6 +56,35 @@ export function CommentsSheet({
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (authUser?.id && authUser?.username) {
+      registerUser({
+        id: authUser.id,
+        name: authUser.name || 'User',
+        username: authUser.username,
+        avatar: authUser.avatar || currentUser.avatar,
+        followers: '0',
+        following: '0',
+        likes: '0',
+      });
+    }
+  }, [authUser]);
+
+  const resolveCommentUser = (userId: string) => {
+    const isMe =
+      userId === 'me' ||
+      (authUser && (userId === authUser.id || userId === authUser.username));
+    if (isMe) {
+      return {
+        id: authUser?.id || currentUser.id,
+        name: authUser?.name || currentUser.name,
+        username: authUser?.username || currentUser.username,
+        avatar: authUser?.avatar || currentUser.avatar,
+      };
+    }
+    return getUser(userId);
+  };
+
   const onCommentCountSyncRef = useRef(onCommentCountSync);
   useEffect(() => {
     onCommentCountSyncRef.current = onCommentCountSync;
@@ -281,7 +310,7 @@ export function CommentsSheet({
               )
             }
             renderItem={({ item }) => {
-              const commentUser = item.userId === 'me' ? currentUser : getUser(item.userId);
+              const commentUser = resolveCommentUser(item.userId);
               const isLiked = (item as any)._liked;
               const isExpanded = expanded.includes(item.id);
               const hasReplies = !!item.replies && item.replies.length > 0;
@@ -326,7 +355,7 @@ export function CommentsSheet({
                     {isExpanded && hasReplies && (
                       <View style={styles.repliesList}>
                         {item.replies!.map((reply) => {
-                          const replyUser = reply.userId === 'me' ? currentUser : getUser(reply.userId);
+                          const replyUser = resolveCommentUser(reply.userId);
                           return (
                             <View key={reply.id} style={styles.replyRow}>
                               <Avatar src={replyUser.avatar} size={28} />

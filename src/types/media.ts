@@ -33,6 +33,12 @@ export interface MediaEdit {
   adjust: MediaAdjust;
   texts: TextLayer[];
   trim?: [number, number];
+  ratio?: string;
+  soundId?: string;
+  soundTitle?: string;
+  soundAuthor?: string;
+  location?: string | null;
+  fit?: 'cover' | 'contain';
 }
 
 export interface EditedMedia {
