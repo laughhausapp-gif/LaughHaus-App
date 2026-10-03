@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,9 @@ import {
   StatusBar,
   Dimensions,
   Platform,
+  Animated,
+  AppState,
+  AppStateStatus,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -22,17 +25,82 @@ import { useApp } from '../contexts/AppContext';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HAS_VISITED_KEY = 'laughhaus.has_visited';
 const ONBOARDING_VIDEO = require('../../assets/images/LaughHaus-onboarding-screen.mp4');
+const ONBOARDING_POSTER = require('../../assets/images/onboarding-poster.jpg');
 
 export default function SplashScreen() {
   const insets = useSafeAreaInsets();
   const { signedIn, isAuthReady } = useApp();
   const [checking, setChecking] = useState(true);
+  const posterOpacity = useRef(new Animated.Value(1)).current;
 
   const player = useVideoPlayer(ONBOARDING_VIDEO, (p) => {
     p.loop = true;
     p.muted = true;
     p.play();
   });
+
+  // Crossfade from instant poster to video once video starts playing
+  useEffect(() => {
+    if (!player) return;
+
+    let transitioned = false;
+    const markVideoReady = () => {
+      if (transitioned) return;
+      transitioned = true;
+      Animated.timing(posterOpacity, {
+        toValue: 0,
+        duration: 350,
+        useNativeDriver: true,
+      }).start();
+    };
+
+    const statusSub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'readyToPlay') {
+        markVideoReady();
+      }
+    });
+
+    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      if (currentTime > 0) {
+        markVideoReady();
+      }
+    });
+
+    const playingSub = player.addListener('playingChange', ({ isPlaying }) => {
+      if (isPlaying) {
+        markVideoReady();
+      }
+    });
+
+    if (player.status === 'readyToPlay' || player.currentTime > 0 || player.playing) {
+      markVideoReady();
+    }
+
+    // Safety fallback: if video takes longer than 1.2s to decode, fade poster
+    const fallbackTimer = setTimeout(() => {
+      markVideoReady();
+    }, 1200);
+
+    return () => {
+      statusSub.remove();
+      timeSub.remove();
+      playingSub.remove();
+      clearTimeout(fallbackTimer);
+    };
+  }, [player, posterOpacity]);
+
+  // Autoplay video when returning to foreground
+  useEffect(() => {
+    const handleAppStateChange = (nextAppState: AppStateStatus) => {
+      if (nextAppState === 'active') {
+        try {
+          player.play();
+        } catch {}
+      }
+    };
+    const sub = AppState.addEventListener('change', handleAppStateChange);
+    return () => sub.remove();
+  }, [player]);
 
   useEffect(() => {
     let mounted = true;
@@ -82,7 +150,19 @@ export default function SplashScreen() {
   };
 
   if (checking) {
-    return <View style={{ flex: 1, backgroundColor: '#000000' }} />;
+    return (
+      <View style={styles.container}>
+        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+        <Image
+          source={ONBOARDING_POSTER}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          priority="high"
+          cachePolicy="memory-disk"
+        />
+        <View style={styles.overlay} />
+      </View>
+    );
   }
 
   return (
@@ -96,6 +176,23 @@ export default function SplashScreen() {
         contentFit="cover"
         nativeControls={false}
       />
+
+      {/* Instant high-res poster (frame 00:00) prevents any black/blank frame delay */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          { opacity: posterOpacity },
+        ]}
+      >
+        <Image
+          source={ONBOARDING_POSTER}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          priority="high"
+          cachePolicy="memory-disk"
+        />
+      </Animated.View>
 
       {/* Subtle Dark Overlay */}
       <View style={styles.overlay} />
