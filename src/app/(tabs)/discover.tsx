@@ -7,19 +7,25 @@ import {
   StyleSheet,
   Platform,
   StatusBar,
+  Dimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { Search, Flame, Play, ChevronRight, Hash } from 'lucide-react-native';
+import { Search, Flame, Play, ChevronRight } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
-import { categories, hashtags, sounds } from '../../data/discover';
+import { categories } from '../../data/discover';
 import { resolveAsset } from '../../data/assets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 
 import { api } from '../../services/api/client';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const GRID_GAP = 10;
+const GRID_PADDING = 16;
+const CARD_WIDTH = (SCREEN_WIDTH - GRID_PADDING * 2 - GRID_GAP) / 2;
 
 export default function DiscoverScreen() {
   const { colors } = useTheme();
@@ -215,64 +221,43 @@ export default function DiscoverScreen() {
           </>
         )}
 
-        {/* Trending Hashtags */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.ink }]}>Popular Hashtags</Text>
-        </View>
-        <View style={styles.hashtagsList}>
-          {hashtags.slice(0, 4).map((h) => (
-            <Pressable
-              key={h.id}
-              onPress={() => router.push(`/hashtag/${h.tag}` as any)}
-              style={[styles.hashtagRow, { borderBottomColor: colors.line }]}
-            >
-              <View style={[styles.hashtagIcon, { backgroundColor: colors.surface2 }]}>
-                <Hash size={18} color={colors.brand} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.hashtagName, { color: colors.ink }]}>#{h.tag}</Text>
-                <Text style={[styles.hashtagViews, { color: colors.muted }]}>
-                  {h.views} views · {h.posts} posts
-                </Text>
-              </View>
-              <ChevronRight size={16} color={colors.muted} />
-            </Pressable>
-          ))}
-        </View>
-
-        {/* Trending Sounds */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.ink }]}>Trending Sounds</Text>
-        </View>
-        <View style={styles.soundsList}>
-          {sounds.slice(0, 3).map((s) => (
-            <Pressable
-              key={s.id}
-              onPress={() => router.push(`/sound/${s.id}` as any)}
-              style={[styles.soundRow, { backgroundColor: colors.surface }]}
-            >
-              <View style={styles.soundCoverWrap}>
-                <Image
-                  source={resolveAsset(s.cover)}
-                  style={styles.soundCover}
-                  contentFit="cover"
-                />
-                <View style={styles.soundPlayIcon}>
-                  <Play size={10} color="#ffffff" fill="#ffffff" />
-                </View>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.soundTitle, { color: colors.ink }]} numberOfLines={1}>
-                  {s.title}
-                </Text>
-                <Text style={[styles.soundAuthor, { color: colors.muted }]} numberOfLines={1}>
-                  {s.author} · {s.videos} videos
-                </Text>
-              </View>
-              <Text style={[styles.soundDuration, { color: colors.muted }]}>{s.duration}</Text>
-            </Pressable>
-          ))}
-        </View>
+        {/* Trending Videos */}
+        {feedVideos.length > 0 && (
+          <>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.ink }]}>Trending Videos</Text>
+            </View>
+            <View style={styles.videoGrid}>
+              {feedVideos.map((item) => (
+                <Pressable
+                  key={item.id}
+                  onPress={() => router.push(`/video/${item.id}` as any)}
+                  style={[styles.videoGridCard, { backgroundColor: colors.surface }]}
+                >
+                  <Image
+                    source={resolveAsset(item.poster || item.thumbnailUrl)}
+                    style={styles.videoGridThumb}
+                    contentFit="cover"
+                  />
+                  <View style={styles.videoGridOverlay}>
+                    <Text style={styles.videoGridCaption} numberOfLines={2}>
+                      {item.caption || 'Video'}
+                    </Text>
+                    <View style={styles.videoGridFooter}>
+                      <Text style={styles.videoGridAuthor} numberOfLines={1}>
+                        @{item.user?.username || 'creator'}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                        <Play size={10} color="#ffffff" fill="#ffffff" />
+                        <Text style={styles.videoGridViews}>{item.views || '0'}</Text>
+                      </View>
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -432,68 +417,54 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 4,
   },
-  hashtagsList: {
-    paddingHorizontal: 16,
-  },
-  hashtagRow: {
+  videoGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexWrap: 'wrap',
+    paddingHorizontal: GRID_PADDING,
+    gap: GRID_GAP,
+    marginTop: 4,
   },
-  hashtagIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hashtagName: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  hashtagViews: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  soundsList: {
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  soundRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 10,
+  videoGridCard: {
+    width: CARD_WIDTH,
+    height: CARD_WIDTH * 1.5,
     borderRadius: 14,
-  },
-  soundCoverWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
     overflow: 'hidden',
     position: 'relative',
+    backgroundColor: '#000000',
   },
-  soundCover: {
+  videoGridThumb: {
     width: '100%',
     height: '100%',
   },
-  soundPlayIcon: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  videoGridOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
-  soundTitle: {
-    fontSize: 14,
+  videoGridCaption: {
+    fontSize: 12,
     fontWeight: '600',
+    color: '#ffffff',
+    lineHeight: 16,
   },
-  soundAuthor: {
-    fontSize: 12,
-    marginTop: 2,
+  videoGridFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
   },
-  soundDuration: {
-    fontSize: 12,
+  videoGridAuthor: {
+    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.85)',
+    flex: 1,
+    marginRight: 4,
+  },
+  videoGridViews: {
+    fontSize: 10,
+    color: '#ffffff',
+    fontWeight: '600',
   },
 });

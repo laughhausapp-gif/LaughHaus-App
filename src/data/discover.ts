@@ -21,21 +21,9 @@ export const categories: string[] = [
 'Viral'];
 
 
-export const hashtags: Hashtag[] = [
-{ id: 'h1', tag: 'FridayLaughs', views: '98.7M', posts: '412K', following: true },
-{ id: 'h2', tag: 'DanceChallenge', views: '241.3M', posts: '1.1M' },
-{ id: 'h3', tag: 'SmallWins', views: '54.2M', posts: '188K' },
-{ id: 'h4', tag: 'NightMarket', views: '31.9M', posts: '96K' },
-{ id: 'h5', tag: 'GoodVibes', views: '402.6M', posts: '2.3M' },
-{ id: 'h6', tag: 'TravelDiaries', views: '77.4M', posts: '305K' }];
+export const hashtags: Hashtag[] = [];
 
-
-export const sounds: Sound[] = [
-{ id: 's1', title: 'Sunset Rooftop', author: 'Loyle Kai', videos: '124.6K', duration: '0:32', cover: posters.friends, saved: true },
-{ id: 's2', title: 'Move Like That', author: 'Nova Rae', videos: '892.1K', duration: '0:28', cover: posters.dance },
-{ id: 's3', title: 'Original sound', author: 'tomhartley', videos: '4,208', duration: '0:19', cover: posters.puppy },
-{ id: 's4', title: 'Slow Simmer', author: 'Kenji Mori', videos: '18.2K', duration: '1:04', cover: posters.food },
-{ id: 's5', title: 'Wide Open', author: 'Halcyon Sun', videos: '311.5K', duration: '0:45', cover: posters.travel, saved: true }];
+export const sounds: Sound[] = [];
 
 
 export const challenges: Challenge[] = [
@@ -101,10 +89,5 @@ export const effects = [
 { id: 'e6', name: 'Crisp Pop', uses: '612K', cover: posters.friends }];
 
 
-export const recentSearches = ['rooftop sunsets', 'night market food', '#SmallWins', 'sofiareyes'];
-export const trendingSearches = [
-'ten second turnaround',
-'lisbon travel',
-'puppy first try',
-'slow simmer sound',
-'dance challenge 2026'];
+export const recentSearches: string[] = [];
+export const trendingSearches: string[] = [];
