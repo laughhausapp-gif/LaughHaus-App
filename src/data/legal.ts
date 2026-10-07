@@ -17,7 +17,7 @@ export const legalDocs: Record<string, LegalDoc> = {
     { heading: 'Enforcement', body: 'We may remove content or restrict, suspend or close accounts that break these terms or our Community Guidelines. You can appeal decisions from the notification we send you.' },
     { heading: 'Paid features', body: 'Monetization, coins, gifts, subscriptions, the shop and the wallet are not available yet. Separate terms will apply when they launch.' },
     { heading: 'Liability', body: 'LaughHaus is provided "as is". To the extent the law allows, we are not responsible for content posted by other users or for losses you did not cause and could not foresee.' },
-    { heading: 'Changes and contact', body: 'We will tell you in the app before important changes take effect. Questions can be sent to legal@laughhaus.com.' }]
+    { heading: 'Changes and contact', body: 'We will tell you in the app before important changes take effect. Questions can be sent to legal@laughhaus.me.' }]
 
   },
   'Privacy Policy': {
@@ -29,7 +29,7 @@ export const legalDocs: Record<string, LegalDoc> = {
     { heading: 'Who we share it with', body: 'Other users see what you choose to make public. We use trusted service providers for hosting, analytics and support who may only use data on our behalf. We share information with authorities only when the law requires it. We do not sell your personal information.' },
     { heading: 'Your choices', body: 'You can make your account private, control who can comment, message, mention, duet or stitch you, turn off personalised recommendations and download or delete your data from Settings.' },
     { heading: 'How long we keep it', body: 'We keep your information while your account is active. When you delete your account, we remove your profile and content within 30 days, except where we must keep some data for legal reasons.' },
-    { heading: 'Contact', body: 'Reach our privacy team at privacy@laughhaus.com.' }]
+    { heading: 'Contact', body: 'Reach our privacy team at privacy@laughhaus.me.' }]
 
   },
   'Community Guidelines': {
@@ -55,7 +55,7 @@ export const legalDocs: Record<string, LegalDoc> = {
   },
   'Cookie Policy': {
     updated: 'Effective 1 September 2026',
-    intro: 'LaughHaus uses cookies and similar technologies in the app and on laughhaus.com.',
+    intro: 'LaughHaus uses cookies and similar technologies in the app and on laughhaus.me.',
     sections: [
     { heading: 'Essential', body: 'Keep you signed in, remember your settings (such as Light or Dark mode) and protect your account. These cannot be turned off.' },
     { heading: 'Performance', body: 'Help us understand how the app is used so we can fix bugs and make videos load faster.' },
@@ -89,7 +89,7 @@ export const legalDocs: Record<string, LegalDoc> = {
     { heading: 'What we are', body: 'A social entertainment platform for fun, happiness and good vibes. Discover, watch, create and share everything from music, dance and travel to food, pets, family moments and everyday life.' },
     { heading: 'What you can do', body: 'Watch videos from 15 seconds to 10 minutes, create with filters, effects, sounds and text, post photos and memes, share stories, join challenges, message friends and build your profile.' },
     { heading: 'Our promise', body: 'A clean, positive space where content is the star, safety comes first and creators are never shown fake numbers.' },
-    { heading: 'Contact', body: 'hello@laughhaus.com · press@laughhaus.com' }]
+    { heading: 'Contact', body: 'hello@laughhaus.me · press@laughhaus.me' }]
 
   },
   'Blocking and restricting': {

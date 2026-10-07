@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,11 @@ import {
   StyleSheet,
   Platform,
   StatusBar,
+  BackHandler,
+  Alert,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   ChevronLeft,
   ChevronRight,
@@ -42,34 +44,107 @@ import { usePreferences } from '../contexts/PreferencesContext';
 import { useApp } from '../contexts/AppContext';
 import { languageName } from '../data/i18n';
 import { APP_VERSION } from '../data/brand';
-import { legalDocs } from '../data/legal';
 import { BottomSheet } from '../components/ui/BottomSheet';
+import { api } from '../services/api/client';
+
+// Modular Subviews
+import { PrivacyView } from '../components/settings/PrivacyView';
+import { SecurityView } from '../components/settings/SecurityView';
+import { NotificationsView } from '../components/settings/NotificationsView';
+import { ContentPreferencesView } from '../components/settings/ContentPreferencesView';
+import { LanguageView } from '../components/settings/LanguageView';
+import { AccessibilityView } from '../components/settings/AccessibilityView';
+import { DataStorageView } from '../components/settings/DataStorageView';
+import { SavedView } from '../components/settings/SavedView';
+import { WatchHistoryView } from '../components/settings/WatchHistoryView';
+import {
+  SafetyCenterView,
+  HelpCenterView,
+  SupportView,
+  LegalView,
+  AboutModal,
+  MonetizationModal,
+  EffectsModal,
+} from '../components/settings/SupportLegalViews';
+
+type Subscreen =
+  | 'privacy'
+  | 'security'
+  | 'notifications'
+  | 'content'
+  | 'language'
+  | 'accessibility'
+  | 'data'
+  | 'saved'
+  | 'history'
+  | 'safety'
+  | 'help'
+  | 'support'
+  | 'legal'
+  | null;
 
 export default function SettingsScreen() {
   const { colors, preference, setPreference } = useTheme();
   const { prefs, t } = usePreferences();
   const { signOut, toast, signedIn } = useApp();
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ screen?: string }>();
+
   const topPadding = Math.max(
     insets.top,
     Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
   );
 
-  // BottomSheet modal states
+  const [activeSubscreen, setActiveSubscreen] = useState<Subscreen>(
+    (params?.screen as Subscreen) || null
+  );
+
+  // Modals
   const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [legalDoc, setLegalDoc] = useState<string | null>(null);
-  const [infoModalTitle, setInfoModalTitle] = useState<string | null>(null);
-  const [infoModalBody, setInfoModalBody] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [monetizationOpen, setMonetizationOpen] = useState(false);
+  const [effectsOpen, setEffectsOpen] = useState(false);
+
+  // Videos for Saved & History
+  const [feedVideos, setFeedVideos] = useState<any[]>([]);
+
+  useEffect(() => {
+    api.getFeed('for_you', 1, 10)
+      .then((res) => {
+        if (res?.data && res.data.length > 0) {
+          setFeedVideos(res.data.filter((v: any) => v.playbackUrl));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Handle hardware back button on Android
+  useEffect(() => {
+    const handleHardwareBack = () => {
+      if (activeSubscreen) {
+        setActiveSubscreen(null);
+        return true;
+      }
+      return false;
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
+    return () => sub.remove();
+  }, [activeSubscreen]);
 
   const handleSignOut = () => {
-    signOut();
-    toast("You've been logged out.");
-    router.replace('/' as any);
-  };
-
-  const openInfo = (title: string, body: string) => {
-    setInfoModalTitle(title);
-    setInfoModalBody(body);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Alert.alert('Log out', 'Are you sure you want to log out of LaughHaus?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Log out',
+        style: 'destructive',
+        onPress: () => {
+          signOut();
+          toast("You've been logged out.");
+          router.replace('/' as any);
+        },
+      },
+    ]);
   };
 
   const renderSettingRow = ({
@@ -107,6 +182,57 @@ export default function SettingsScreen() {
     </Pressable>
   );
 
+  // If a subscreen is active, render it directly
+  if (activeSubscreen === 'privacy') {
+    return <PrivacyView onBack={() => setActiveSubscreen(null)} />;
+  }
+  if (activeSubscreen === 'security') {
+    return <SecurityView onBack={() => setActiveSubscreen(null)} />;
+  }
+  if (activeSubscreen === 'notifications') {
+    return <NotificationsView onBack={() => setActiveSubscreen(null)} />;
+  }
+  if (activeSubscreen === 'content') {
+    return <ContentPreferencesView onBack={() => setActiveSubscreen(null)} />;
+  }
+  if (activeSubscreen === 'language') {
+    return <LanguageView onBack={() => setActiveSubscreen(null)} />;
+  }
+  if (activeSubscreen === 'accessibility') {
+    return <AccessibilityView onBack={() => setActiveSubscreen(null)} />;
+  }
+  if (activeSubscreen === 'data') {
+    return <DataStorageView onBack={() => setActiveSubscreen(null)} />;
+  }
+  if (activeSubscreen === 'saved') {
+    return <SavedView onBack={() => setActiveSubscreen(null)} savedVideos={feedVideos.slice(0, 3)} />;
+  }
+  if (activeSubscreen === 'history') {
+    return <WatchHistoryView onBack={() => setActiveSubscreen(null)} historyVideos={feedVideos} />;
+  }
+  if (activeSubscreen === 'safety') {
+    return (
+      <SafetyCenterView
+        onBack={() => setActiveSubscreen(null)}
+        onOpenSupport={() => setActiveSubscreen('support')}
+      />
+    );
+  }
+  if (activeSubscreen === 'help') {
+    return (
+      <HelpCenterView
+        onBack={() => setActiveSubscreen(null)}
+        onOpenSupport={() => setActiveSubscreen('support')}
+      />
+    );
+  }
+  if (activeSubscreen === 'support') {
+    return <SupportView onBack={() => setActiveSubscreen(null)} />;
+  }
+  if (activeSubscreen === 'legal') {
+    return <LegalView onBack={() => setActiveSubscreen(null)} />;
+  }
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
       {/* Header */}
@@ -121,6 +247,7 @@ export default function SettingsScreen() {
         <Text style={[styles.headerTitle, { color: colors.ink }]}>
           Settings and privacy
         </Text>
+        <View style={{ width: 24 }} />
       </View>
 
       <ScrollView
@@ -165,21 +292,17 @@ export default function SettingsScreen() {
           {renderSettingRow({
             icon: Lock,
             label: 'Privacy',
-            onPress: () => setLegalDoc('Privacy Policy'),
+            onPress: () => setActiveSubscreen('privacy'),
           })}
           {renderSettingRow({
             icon: ShieldCheck,
             label: 'Security',
-            onPress: () =>
-              openInfo(
-                'Security',
-                'Your LaughHaus account is protected with modern authentication, encrypted tokens, and strict session isolation.'
-              ),
+            onPress: () => setActiveSubscreen('security'),
           })}
           {renderSettingRow({
             icon: Bell,
             label: 'Notifications',
-            onPress: () => toast('Notification preferences'),
+            onPress: () => setActiveSubscreen('notifications'),
           })}
         </View>
 
@@ -191,7 +314,7 @@ export default function SettingsScreen() {
           {renderSettingRow({
             icon: SlidersHorizontal,
             label: 'Content preferences',
-            onPress: () => toast('Content preferences'),
+            onPress: () => setActiveSubscreen('content'),
           })}
           {renderSettingRow({
             icon: Palette,
@@ -210,17 +333,17 @@ export default function SettingsScreen() {
             value: `${languageName(prefs.language)}${
               prefs.autoLanguage ? ' · Auto' : ''
             }`,
-            onPress: () => toast('Language settings'),
+            onPress: () => setActiveSubscreen('language'),
           })}
           {renderSettingRow({
             icon: AccessibilityIcon,
             label: 'Accessibility',
-            onPress: () => toast('Accessibility options'),
+            onPress: () => setActiveSubscreen('accessibility'),
           })}
           {renderSettingRow({
             icon: Database,
             label: 'Data and storage',
-            onPress: () => toast('Data and storage controls'),
+            onPress: () => setActiveSubscreen('data'),
           })}
         </View>
 
@@ -232,12 +355,12 @@ export default function SettingsScreen() {
           {renderSettingRow({
             icon: Bookmark,
             label: 'Saved',
-            onPress: () => toast('Opening saved collections'),
+            onPress: () => setActiveSubscreen('saved'),
           })}
           {renderSettingRow({
             icon: Clock,
             label: 'Watch history',
-            onPress: () => toast('Opening watch history'),
+            onPress: () => setActiveSubscreen('history'),
           })}
           {renderSettingRow({
             icon: Video,
@@ -247,14 +370,14 @@ export default function SettingsScreen() {
           {renderSettingRow({
             icon: Sparkles,
             label: 'Effects',
-            onPress: () => toast('Effects gallery coming soon'),
+            onPress: () => setEffectsOpen(true),
           })}
           {renderSettingRow({
             icon: Wallet,
             label: 'Monetization',
             value: 'Coming soon',
             showChevron: false,
-            onPress: () => toast('Monetization will launch soon'),
+            onPress: () => setMonetizationOpen(true),
           })}
         </View>
 
@@ -266,45 +389,29 @@ export default function SettingsScreen() {
           {renderSettingRow({
             icon: LifeBuoy,
             label: 'Safety Center',
-            onPress: () =>
-              openInfo(
-                'Safety Center',
-                'LaughHaus is dedicated to providing a safe, joyful environment. You have tools to block users, filter comments, manage screen time, and report abusive content directly from any post.'
-              ),
+            onPress: () => setActiveSubscreen('safety'),
           })}
           {renderSettingRow({
             icon: HelpCircle,
             label: 'Help Center',
-            onPress: () =>
-              openInfo(
-                'Help Center',
-                'Frequently asked questions:\n\n• How do I post a video? Tap the + button in the bottom navigation.\n• How do I edit my profile? Navigate to Profile and tap Edit Profile.\n• Video upload quality? LaughHaus uses high-efficiency streaming optimized for your network connection.'
-              ),
+            onPress: () => setActiveSubscreen('help'),
           })}
           {renderSettingRow({
             icon: LifeBuoy,
             label: 'Support',
-            onPress: () =>
-              openInfo(
-                'Support',
-                'Need direct assistance? Our team is available 24/7.\n\nEmail: support@laughhaus.com\nTwitter: @LaughHausApp\nResponse time is typically within 2 hours.'
-              ),
+            onPress: () => setActiveSubscreen('support'),
           })}
           {renderSettingRow({
             icon: FileText,
             label: 'Legal',
-            onPress: () => setLegalDoc('Terms of Service'),
+            onPress: () => setActiveSubscreen('legal'),
           })}
           {renderSettingRow({
             icon: Info,
             label: 'About LaughHaus',
             value: APP_VERSION,
             showChevron: false,
-            onPress: () =>
-              openInfo(
-                'About LaughHaus',
-                `LaughHaus Mobile\nVersion: ${APP_VERSION}\n\nBuilt for laughter, creativity, and good vibes.\n© 2026 LaughHaus Inc.`
-              ),
+            onPress: () => setAboutOpen(true),
           })}
         </View>
 
@@ -405,48 +512,14 @@ export default function SettingsScreen() {
         </View>
       </BottomSheet>
 
-      {/* Legal Bottom Sheet */}
-      <BottomSheet
-        open={!!legalDoc}
-        onClose={() => setLegalDoc(null)}
-        title={legalDoc ?? 'Legal'}
-        subtitle={legalDoc ? legalDocs[legalDoc]?.updated : undefined}
-      >
-        <ScrollView style={styles.legalScroll}>
-          {legalDoc && legalDocs[legalDoc] && (
-            <View style={styles.legalBody}>
-              <Text style={[styles.legalIntro, { color: colors.ink }]}>
-                {legalDocs[legalDoc].intro}
-              </Text>
-              {legalDocs[legalDoc].sections.map((sec, idx) => (
-                <View key={idx} style={styles.legalSection}>
-                  <Text style={[styles.legalHeading, { color: colors.ink }]}>
-                    {sec.heading}
-                  </Text>
-                  <Text style={[styles.legalText, { color: colors.muted }]}>
-                    {sec.body}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </ScrollView>
-      </BottomSheet>
+      {/* About LaughHaus Modal */}
+      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
 
-      {/* Info Bottom Sheet */}
-      <BottomSheet
-        open={!!infoModalTitle}
-        onClose={() => setInfoModalTitle(null)}
-        title={infoModalTitle ?? ''}
-      >
-        <ScrollView style={styles.legalScroll}>
-          <View style={styles.infoContent}>
-            <Text style={[styles.infoBodyText, { color: colors.ink }]}>
-              {infoModalBody}
-            </Text>
-          </View>
-        </ScrollView>
-      </BottomSheet>
+      {/* Monetization Coming Soon Modal */}
+      <MonetizationModal open={monetizationOpen} onClose={() => setMonetizationOpen(false)} />
+
+      {/* Effects Catalogue Modal */}
+      <EffectsModal open={effectsOpen} onClose={() => setEffectsOpen(false)} />
     </SafeAreaView>
   );
 }
@@ -458,10 +531,10 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 12,
   },
   backBtn: {
     padding: 4,
@@ -583,38 +656,5 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  legalScroll: {
-    paddingHorizontal: 16,
-    maxHeight: 450,
-  },
-  legalBody: {
-    paddingBottom: 24,
-    gap: 14,
-  },
-  legalIntro: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '500',
-  },
-  legalSection: {
-    gap: 4,
-    marginTop: 8,
-  },
-  legalHeading: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  legalText: {
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  infoContent: {
-    paddingVertical: 12,
-    paddingBottom: 32,
-  },
-  infoBodyText: {
-    fontSize: 14,
-    lineHeight: 22,
   },
 });

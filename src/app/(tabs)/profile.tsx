@@ -278,7 +278,7 @@ export default function ProfileScreen() {
 
   const handleShare = async () => {
     try {
-      const shareUrl = `https://laughhaus.com/@${handle}`;
+      const shareUrl = `https://laughhaus.me/@${handle}`;
       await Share.share({
         message: `Check out @${handle} on LaughHaus: ${shareUrl}`,
         url: shareUrl,

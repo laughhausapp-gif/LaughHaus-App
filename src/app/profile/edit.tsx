@@ -169,7 +169,7 @@ export default function EditProfileScreen() {
                 />
               </View>
               <Text style={[styles.fieldHint, { color: colors.muted }]}>
-                laughhaus.com/@{username || 'username'}
+                laughhaus.me/@{username || 'username'}
               </Text>
             </View>
 
