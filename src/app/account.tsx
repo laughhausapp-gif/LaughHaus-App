@@ -5,35 +5,30 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Platform,
-  StatusBar,
   Alert,
   Modal,
   TextInput,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
-  ChevronLeft,
   ChevronRight,
   FolderDown,
   X,
+  ExternalLink,
 } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api/client';
+import { SettingsHeader } from '../components/settings/SettingsHeader';
 
 export default function AccountScreen() {
   const { colors, isDark } = useTheme();
   const { user, signOut, toast, signedIn } = useApp();
-  const insets = useSafeAreaInsets();
-  const topPadding = Math.max(
-    insets.top,
-    Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
-  );
 
   const [deactivating, setDeactivating] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -156,6 +151,10 @@ export default function AccountScreen() {
       [
         { text: 'Cancel', style: 'cancel' },
         {
+          text: 'Open Web Portal',
+          onPress: () => Linking.openURL('https://www.laughhaus.me/account-deletion').catch(() => {}),
+        },
+        {
           text: 'Delete Account',
           style: 'destructive',
           onPress: async () => {
@@ -179,18 +178,7 @@ export default function AccountScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      {/* Top Header */}
-      <View style={[styles.header, { borderBottomColor: colors.line, paddingTop: topPadding + 6 }]}>
-        <Pressable
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          hitSlop={12}
-        >
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Account</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+      <SettingsHeader title="Account" onBack={() => router.back()} />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -302,7 +290,7 @@ export default function AccountScreen() {
             disabled={deleting}
             style={({ pressed }) => [
               styles.row,
-              styles.lastRow,
+              { borderBottomColor: colors.line },
               pressed && { backgroundColor: colors.surface },
             ]}
           >
@@ -310,6 +298,24 @@ export default function AccountScreen() {
               {deleting ? 'Deleting...' : 'Delete account'}
             </Text>
             <ChevronRight size={18} color={colors.muted} />
+          </Pressable>
+
+          {/* Account Deletion Web Portal */}
+          <Pressable
+            onPress={() => Linking.openURL('https://www.laughhaus.me/account-deletion').catch(() => {})}
+            style={({ pressed }) => [
+              styles.row,
+              styles.lastRow,
+              pressed && { backgroundColor: colors.surface },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowLabel, { color: colors.ink }]}>Account deletion portal</Text>
+              <Text style={[styles.rowValue, { color: colors.muted, marginTop: 2, fontSize: 12 }]}>
+                laughhaus.me/account-deletion
+              </Text>
+            </View>
+            <ExternalLink size={16} color={colors.brand} />
           </Pressable>
         </View>
 

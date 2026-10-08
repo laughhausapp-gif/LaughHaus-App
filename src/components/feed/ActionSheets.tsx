@@ -270,7 +270,7 @@ export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
   const handleCopyLink = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     onClose();
-    const shareUrl = video?.id ? `https://laughhaus.app/video/${video.id}` : 'https://laughhaus.app';
+    const shareUrl = video?.id ? `https://laughhaus.me/video/${video.id}` : 'https://laughhaus.me';
     await Clipboard.setStringAsync(shareUrl);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     toast('Link copied to clipboard!');

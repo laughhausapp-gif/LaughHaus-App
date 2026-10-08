@@ -5,21 +5,17 @@ import {
   ScrollView,
   Pressable,
   StyleSheet,
-  Platform,
-  StatusBar,
   BackHandler,
   Alert,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ChevronLeft,
   ChevronRight,
   Bookmark,
   Clock,
   Video,
   Sparkles,
-  Wallet,
   LifeBuoy,
   HelpCircle,
   FileText,
@@ -46,6 +42,7 @@ import { languageName } from '../data/i18n';
 import { APP_VERSION } from '../data/brand';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { api } from '../services/api/client';
+import { SettingsHeader } from '../components/settings/SettingsHeader';
 
 // Modular Subviews
 import { PrivacyView } from '../components/settings/PrivacyView';
@@ -63,7 +60,6 @@ import {
   SupportView,
   LegalView,
   AboutModal,
-  MonetizationModal,
   EffectsModal,
 } from '../components/settings/SupportLegalViews';
 
@@ -87,13 +83,7 @@ export default function SettingsScreen() {
   const { colors, preference, setPreference } = useTheme();
   const { prefs, t } = usePreferences();
   const { signOut, toast, signedIn } = useApp();
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ screen?: string }>();
-
-  const topPadding = Math.max(
-    insets.top,
-    Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
-  );
 
   const [activeSubscreen, setActiveSubscreen] = useState<Subscreen>(
     (params?.screen as Subscreen) || null
@@ -102,7 +92,6 @@ export default function SettingsScreen() {
   // Modals
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [monetizationOpen, setMonetizationOpen] = useState(false);
   const [effectsOpen, setEffectsOpen] = useState(false);
 
   // Videos for Saved & History
@@ -235,20 +224,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.line, paddingTop: topPadding + 6 }]}>
-        <Pressable
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          hitSlop={12}
-        >
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>
-          Settings and privacy
-        </Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Settings and privacy" onBack={() => router.back()} />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -371,13 +347,6 @@ export default function SettingsScreen() {
             icon: Sparkles,
             label: 'Effects',
             onPress: () => setEffectsOpen(true),
-          })}
-          {renderSettingRow({
-            icon: Wallet,
-            label: 'Monetization',
-            value: 'Coming soon',
-            showChevron: false,
-            onPress: () => setMonetizationOpen(true),
           })}
         </View>
 
@@ -514,9 +483,6 @@ export default function SettingsScreen() {
 
       {/* About LaughHaus Modal */}
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
-
-      {/* Monetization Coming Soon Modal */}
-      <MonetizationModal open={monetizationOpen} onClose={() => setMonetizationOpen(false)} />
 
       {/* Effects Catalogue Modal */}
       <EffectsModal open={effectsOpen} onClose={() => setEffectsOpen(false)} />

@@ -7,9 +7,9 @@ import {
   TextInput,
   StyleSheet,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import {
-  ChevronLeft,
   ChevronRight,
   ShieldCheck,
   BookOpen,
@@ -30,6 +30,7 @@ import { useApp } from '../../contexts/AppContext';
 import { APP_VERSION, WEBSITE_NAME } from '../../data/brand';
 import { legalDocs } from '../../data/legal';
 import { BottomSheet } from '../ui/BottomSheet';
+import { SettingsHeader } from './SettingsHeader';
 
 // ==========================================
 // 1. SAFETY CENTER VIEW
@@ -45,13 +46,7 @@ export function SafetyCenterView({ onBack, onOpenSupport }: SafetyCenterViewProp
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Safety Center</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Safety Center" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {/* Welcoming Banner */}
@@ -201,13 +196,7 @@ export function HelpCenterView({ onBack, onOpenSupport }: HelpCenterViewProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Help Center</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Help Center" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {/* Search */}
@@ -314,13 +303,7 @@ export function SupportView({ onBack }: SupportViewProps) {
   if (ticketId) {
     return (
       <View style={[styles.container, { backgroundColor: colors.bg }]}>
-        <View style={[styles.header, { borderBottomColor: colors.line }]}>
-          <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-            <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-          </Pressable>
-          <Text style={[styles.headerTitle, { color: colors.ink }]}>Support</Text>
-          <View style={{ width: 24 }} />
-        </View>
+        <SettingsHeader title="Support" onBack={onBack} />
 
         <View style={styles.successBox}>
           <CheckCircle2 size={56} color="#16a34a" />
@@ -343,13 +326,7 @@ export function SupportView({ onBack }: SupportViewProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Report a problem</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Report a problem" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         <Text style={[styles.inputLabel, { color: colors.ink }]}>Category</Text>
@@ -432,6 +409,12 @@ interface LegalViewProps {
   onBack: () => void;
 }
 
+const LEGAL_LINKS: Record<string, string> = {
+  'Terms of Service': 'https://www.laughhaus.me/legal/terms',
+  'Privacy Policy': 'https://www.laughhaus.me/legal/privacy',
+  'Account Deletion': 'https://www.laughhaus.me/account-deletion',
+};
+
 const LEGAL_KEYS = [
   'Terms of Service',
   'Privacy Policy',
@@ -439,6 +422,7 @@ const LEGAL_KEYS = [
   'Copyright Policy',
   'Cookie Policy',
   'Safety Guidelines',
+  'Account Deletion',
   'Licenses',
 ];
 
@@ -446,41 +430,61 @@ export function LegalView({ onBack }: LegalViewProps) {
   const { colors } = useTheme();
   const [activeDocKey, setActiveDocKey] = useState<string | null>(null);
 
+  const handleSelectDoc = (key: string) => {
+    if (key === 'Account Deletion') {
+      Linking.openURL('https://www.laughhaus.me/account-deletion').catch(() => {});
+      return;
+    }
+    setActiveDocKey(key);
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Legal</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Legal" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>POLICIES & TERMS</Text>
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
           {LEGAL_KEYS.map((key, idx) => {
             const isLast = idx === LEGAL_KEYS.length - 1;
+            const hasWebLink = Boolean(LEGAL_LINKS[key]);
             return (
               <Pressable
                 key={key}
-                onPress={() => setActiveDocKey(key)}
+                onPress={() => handleSelectDoc(key)}
                 style={[
                   styles.row,
                   !isLast && { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
                 ]}
               >
-                <Text style={[styles.rowLabel, { color: colors.ink }]}>{key}</Text>
-                <ChevronRight size={18} color={colors.muted} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowLabel, { color: colors.ink }]}>{key}</Text>
+                  {hasWebLink && (
+                    <Text style={[styles.rowSub, { color: colors.muted }]}>
+                      {key === 'Account Deletion' ? 'laughhaus.me/account-deletion' : 'Official document on laughhaus.me'}
+                    </Text>
+                  )}
+                </View>
+                {key === 'Account Deletion' ? (
+                  <ExternalLink size={16} color={colors.brand} />
+                ) : (
+                  <ChevronRight size={18} color={colors.muted} />
+                )}
               </Pressable>
             );
           })}
         </View>
 
         <View style={styles.legalFooter}>
-          <Text style={[styles.legalFooterText, { color: colors.muted }]}>
-            Visit our official website at {WEBSITE_NAME}
-          </Text>
+          <Pressable
+            onPress={() => Linking.openURL('https://www.laughhaus.me').catch(() => {})}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}
+          >
+            <Text style={[styles.legalFooterText, { color: colors.brand, fontWeight: '600' }]}>
+              Visit official website: {WEBSITE_NAME}
+            </Text>
+            <ExternalLink size={14} color={colors.brand} />
+          </Pressable>
           <Text style={[styles.legalFooterSub, { color: colors.muted }]}>
             Questions: legal@{WEBSITE_NAME}
           </Text>
@@ -495,6 +499,16 @@ export function LegalView({ onBack }: LegalViewProps) {
       >
         {activeDocKey && legalDocs[activeDocKey] && (
           <ScrollView style={{ paddingHorizontal: 20, maxHeight: 420 }}>
+            {LEGAL_LINKS[activeDocKey] && (
+              <Pressable
+                onPress={() => Linking.openURL(LEGAL_LINKS[activeDocKey]).catch(() => {})}
+                style={[styles.openWebBtn, { backgroundColor: colors.brand }]}
+              >
+                <ExternalLink size={15} color="#ffffff" />
+                <Text style={styles.openWebBtnText}>Open {activeDocKey} on laughhaus.me</Text>
+              </Pressable>
+            )}
+
             <Text style={[styles.docIntro, { color: colors.ink }]}>
               {legalDocs[activeDocKey].intro}
             </Text>
@@ -533,8 +547,25 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
             A modern entertainment platform for discovering, creating, and sharing joyous moments that
             make the world smile.
           </Text>
-          <Text style={[styles.aboutWebsite, { color: colors.brand }]}>{WEBSITE_NAME}</Text>
+          <Pressable onPress={() => Linking.openURL('https://www.laughhaus.me').catch(() => {})}>
+            <Text style={[styles.aboutWebsite, { color: colors.brand }]}>{WEBSITE_NAME}</Text>
+          </Pressable>
           <Text style={[styles.aboutCopy, { color: colors.muted }]}>© 2026 LaughHaus Inc. All rights reserved.</Text>
+        </View>
+
+        {/* Legal Quick Links */}
+        <View style={styles.aboutLinksRow}>
+          <Pressable onPress={() => Linking.openURL('https://www.laughhaus.me/legal/terms').catch(() => {})}>
+            <Text style={[styles.aboutLinkText, { color: colors.brand }]}>Terms</Text>
+          </Pressable>
+          <Text style={{ color: colors.muted, marginHorizontal: 6 }}>·</Text>
+          <Pressable onPress={() => Linking.openURL('https://www.laughhaus.me/legal/privacy').catch(() => {})}>
+            <Text style={[styles.aboutLinkText, { color: colors.brand }]}>Privacy</Text>
+          </Pressable>
+          <Text style={{ color: colors.muted, marginHorizontal: 6 }}>·</Text>
+          <Pressable onPress={() => Linking.openURL('https://www.laughhaus.me/account-deletion').catch(() => {})}>
+            <Text style={[styles.aboutLinkText, { color: colors.brand }]}>Delete Account</Text>
+          </Pressable>
         </View>
       </View>
     </BottomSheet>
@@ -823,4 +854,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   tryBtnText: { fontSize: 13, fontWeight: '600' },
+  rowSub: { fontSize: 11, marginTop: 2 },
+  openWebBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    marginBottom: 16,
+  },
+  openWebBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  aboutLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+  },
+  aboutLinkText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
 });

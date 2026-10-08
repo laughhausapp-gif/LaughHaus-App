@@ -31,7 +31,7 @@ import { api } from '../../services/api/client';
 
 const { height: WINDOW_HEIGHT } = Dimensions.get('window');
 
-const FEED_TABS = ['For You', 'Following', 'LIVE'] as const;
+const FEED_TABS = ['For You', 'Following'] as const;
 type FeedTab = (typeof FEED_TABS)[number];
 
 export default function HomeScreen() {
@@ -153,10 +153,6 @@ export default function HomeScreen() {
   }).current;
 
   const handleTabPress = (tab: FeedTab) => {
-    if (tab === 'LIVE') {
-      guard(() => router.push('/live' as any));
-      return;
-    }
     if (tab !== activeTab) {
       setFeedLoading(true);
       setActiveIndex(0);
@@ -281,11 +277,6 @@ export default function HomeScreen() {
                     >
                       {tab}
                     </Text>
-                    {tab === 'LIVE' && (
-                      <View style={styles.soonBadge}>
-                        <Text style={styles.soonText}>SOON</Text>
-                      </View>
-                    )}
                   </View>
                   {selected && <View style={styles.tabIndicator} />}
                 </Pressable>

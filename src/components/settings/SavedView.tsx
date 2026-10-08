@@ -7,11 +7,12 @@ import {
   Dimensions,
   StyleSheet,
 } from 'react-native';
-import { ChevronLeft, Bookmark, Play } from 'lucide-react-native';
+import { Bookmark, Play } from 'lucide-react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useTheme } from '../../contexts/ThemeContext';
 import { resolveAsset } from '../../data/assets';
+import { SettingsHeader } from './SettingsHeader';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_GAP = 8;
@@ -27,14 +28,7 @@ export function SavedView({ onBack, savedVideos = [] }: SavedViewProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Saved</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Saved" onBack={onBack} />
 
       {savedVideos.length > 0 ? (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.grid}>

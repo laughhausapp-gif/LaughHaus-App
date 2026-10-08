@@ -11,7 +11,6 @@ import {
   Alert,
 } from 'react-native';
 import {
-  ChevronLeft,
   ChevronRight,
   Key,
   ShieldAlert,
@@ -23,6 +22,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
 import { BottomSheet } from '../ui/BottomSheet';
 import { api } from '../../services/api/client';
+import { SettingsHeader } from './SettingsHeader';
 
 interface SecurityViewProps {
   onBack: () => void;
@@ -92,14 +92,7 @@ export function SecurityView({ onBack }: SecurityViewProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Security</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Security" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {/* Sign In Security */}

@@ -7,12 +7,13 @@ import {
   Switch,
   StyleSheet,
 } from 'react-native';
-import { ChevronLeft, Check } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../contexts/ThemeContext';
 import { LangCode, languages } from '../../data/i18n';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useApp } from '../../contexts/AppContext';
+import { SettingsHeader } from './SettingsHeader';
 
 interface LanguageViewProps {
   onBack: () => void;
@@ -38,14 +39,7 @@ export function LanguageView({ onBack }: LanguageViewProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Language</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Language" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {/* Device Language Auto Toggle */}

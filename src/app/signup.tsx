@@ -10,6 +10,7 @@ import {
   StatusBar,
   StyleSheet,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -642,7 +643,21 @@ export default function SignUpScreen() {
 
               {/* Terms disclaimer */}
               <Text style={[styles.termsText, { color: colors.muted }]}>
-                By continuing you agree to our Terms of Service and Privacy Policy.
+                By continuing you agree to our{' '}
+                <Text
+                  style={{ color: colors.brand, textDecorationLine: 'underline' }}
+                  onPress={() => Linking.openURL('https://www.laughhaus.me/legal/terms').catch(() => {})}
+                >
+                  Terms of Service
+                </Text>{' '}
+                and{' '}
+                <Text
+                  style={{ color: colors.brand, textDecorationLine: 'underline' }}
+                  onPress={() => Linking.openURL('https://www.laughhaus.me/legal/privacy').catch(() => {})}
+                >
+                  Privacy Policy
+                </Text>
+                .
               </Text>
             </>
           ) : (

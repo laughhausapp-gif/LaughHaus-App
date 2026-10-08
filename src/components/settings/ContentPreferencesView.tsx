@@ -8,12 +8,13 @@ import {
   TextInput,
   StyleSheet,
 } from 'react-native';
-import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react-native';
+import { ChevronRight, Plus, X } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useApp } from '../../contexts/AppContext';
 import { BottomSheet } from '../ui/BottomSheet';
+import { SettingsHeader } from './SettingsHeader';
 
 const AVAILABLE_INTERESTS = [
   'Comedy',
@@ -73,14 +74,7 @@ export function ContentPreferencesView({ onBack }: ContentPreferencesViewProps) 
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Content preferences</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Content preferences" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {/* Interests */}

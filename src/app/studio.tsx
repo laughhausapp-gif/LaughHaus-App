@@ -5,39 +5,31 @@ import {
   ScrollView,
   Pressable,
   StyleSheet,
-  Platform,
-  StatusBar,
   ActivityIndicator,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
-  ArrowLeft,
   TrendingUp,
   Eye,
   Users,
   Heart,
-  DollarSign,
+  Video as VideoIcon,
   ChevronRight,
-  Flame,
 } from 'lucide-react-native';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api/client';
+import { SettingsHeader } from '../components/settings/SettingsHeader';
 
 export default function CreatorStudioScreen() {
   const { colors } = useTheme();
   const { user: authUser } = useApp();
-  const insets = useSafeAreaInsets();
-  const topPadding = Math.max(
-    insets.top,
-    Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
-  );
 
   const [totalViews, setTotalViews] = useState<number>(0);
   const [totalLikes, setTotalLikes] = useState<number>(0);
   const [followers, setFollowers] = useState<number>(0);
-  const [estimatedTips, setEstimatedTips] = useState<number>(0);
+  const [totalUploads, setTotalUploads] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -63,10 +55,10 @@ export default function CreatorStudioScreen() {
         });
         setTotalViews(vCount);
         setTotalLikes(lCount);
+        setTotalUploads(videos.length);
       }
       if (profile) {
         setFollowers(profile.followersCount ?? (parseInt(String(authUser.followers || '0'), 10) || 0));
-        setEstimatedTips((profile.likesCount || 0) * 0.25);
       } else {
         setFollowers(parseInt(String(authUser.followers || '0'), 10) || 0);
       }
@@ -88,14 +80,7 @@ export default function CreatorStudioScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.line, paddingTop: topPadding + 6 }]}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
-          <ArrowLeft size={22} color={colors.ink} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Creator Studio</Text>
-        <View style={{ width: 36 }} />
-      </View>
+      <SettingsHeader title="Creator Studio" onBack={() => router.back()} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
         {/* Analytics Highlights Card */}
@@ -139,9 +124,9 @@ export default function CreatorStudioScreen() {
                 </View>
 
                 <View style={[styles.metricBox, { backgroundColor: colors.surface2 }]}>
-                  <DollarSign size={18} color="#22c55e" />
-                  <Text style={[styles.metricValue, { color: colors.ink }]}>${estimatedTips.toFixed(2)}</Text>
-                  <Text style={[styles.metricLabel, { color: colors.muted }]}>Estimated tips</Text>
+                  <VideoIcon size={18} color="#10b981" />
+                  <Text style={[styles.metricValue, { color: colors.ink }]}>{totalUploads}</Text>
+                  <Text style={[styles.metricLabel, { color: colors.muted }]}>Videos posted</Text>
                 </View>
               </View>
             )}
@@ -152,22 +137,6 @@ export default function CreatorStudioScreen() {
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: colors.muted }]}>Creator Tools</Text>
           <View style={[styles.toolsCard, { backgroundColor: colors.surface }]}>
-            <Pressable
-              onPress={() => router.push('/live' as any)}
-              style={[styles.toolRow, { borderBottomColor: colors.line }]}
-            >
-              <View style={styles.toolRowLeft}>
-                <Flame size={20} color={colors.brand} />
-                <View>
-                  <Text style={[styles.toolTitle, { color: colors.ink }]}>Go LIVE</Text>
-                  <Text style={[styles.toolDesc, { color: colors.muted }]}>
-                    Broadcast in real time and interact with fans
-                  </Text>
-                </View>
-              </View>
-              <ChevronRight size={18} color={colors.muted} />
-            </Pressable>
-
             <Pressable
               onPress={() => router.push('/create' as any)}
               style={styles.toolRow}

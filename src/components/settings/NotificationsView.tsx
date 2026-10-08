@@ -7,11 +7,12 @@ import {
   Switch,
   StyleSheet,
 } from 'react-native';
-import { ChevronLeft, Bell } from 'lucide-react-native';
+import { Bell } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../contexts/ThemeContext';
 import { notificationKeys, NotificationKey, usePreferences } from '../../contexts/PreferencesContext';
 import { useApp } from '../../contexts/AppContext';
+import { SettingsHeader } from './SettingsHeader';
 
 interface NotificationsViewProps {
   onBack: () => void;
@@ -47,14 +48,7 @@ export function NotificationsView({ onBack }: NotificationsViewProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.line }]}>
-        <Pressable onPress={onBack} style={styles.backBtn} hitSlop={12}>
-          <ChevronLeft size={24} color={colors.ink} strokeWidth={2.4} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>Notifications</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <SettingsHeader title="Notifications" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {/* Pause All */}
