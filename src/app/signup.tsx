@@ -752,14 +752,6 @@ export default function SignUpScreen() {
                 <Text style={{ color: colors.ink, fontWeight: '700' }}>{maskEmail(email)}.</Text>
               </Text>
 
-              {email.trim().toLowerCase() === 'reviewer@laughhaus.me' && (
-                <View style={{ paddingVertical: 6, paddingHorizontal: 12, backgroundColor: 'rgba(34, 197, 94, 0.15)', borderRadius: 8, marginVertical: 10 }}>
-                  <Text style={{ color: '#16a34a', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
-                    Reviewer Account: OTP bypassed automatically
-                  </Text>
-                </View>
-              )}
-
               {error && (
                 <View style={[styles.errorBox, { backgroundColor: colors.brand + '12', borderColor: colors.brand, marginBottom: 16, width: '100%' }]}>
                   <AlertCircle size={16} color={colors.brand} />

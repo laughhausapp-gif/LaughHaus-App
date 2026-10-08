@@ -222,29 +222,14 @@ export default function LoginScreen() {
                 </View>
               )}
 
-              {/* Action row: Forgot Password & Reviewer Fill */}
-              <View style={styles.helpRow}>
-                <Pressable
-                  onPress={() => router.push('/forgot-password' as any)}
-                  style={styles.forgotBtn}
-                  hitSlop={8}
-                >
-                  <Text style={[styles.forgotText, { color: colors.brand }]}>Forgot password?</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    setEmail('reviewer@laughhaus.me');
-                    setPassword('password123');
-                    setError(null);
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                  }}
-                  style={[styles.reviewerPill, { backgroundColor: colors.surface, borderColor: colors.line }]}
-                  hitSlop={8}
-                >
-                  <Text style={[styles.reviewerPillText, { color: colors.muted }]}>Reviewer account</Text>
-                </Pressable>
-              </View>
+              {/* Forgot Password Link */}
+              <Pressable
+                onPress={() => router.push('/forgot-password' as any)}
+                style={styles.forgotBtn}
+                hitSlop={8}
+              >
+                <Text style={[styles.forgotText, { color: colors.brand }]}>Forgot password?</Text>
+              </Pressable>
 
               {/* Full-width Red Sign In Button */}
               <Pressable
@@ -393,29 +378,14 @@ const styles = StyleSheet.create({
   eyeBtn: {
     padding: 6,
   },
-  helpRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    width: '100%',
-    marginTop: 4,
-    marginBottom: 8,
-  },
   forgotBtn: {
+    alignSelf: 'flex-end',
+    marginTop: 2,
+    marginBottom: 8,
     paddingVertical: 4,
   },
   forgotText: {
     fontSize: 12,
-    fontWeight: '600',
-  },
-  reviewerPill: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  reviewerPillText: {
-    fontSize: 11,
     fontWeight: '600',
   },
   submitBtn: {
