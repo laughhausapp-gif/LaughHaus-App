@@ -8,7 +8,14 @@
     "scheme": "laughhausnewapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/laughhausIcon1080.png"
+      "icon": "./assets/images/laughhausIcon1080.png",
+      "bundleIdentifier": "me.laughhaus.app",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "LaughHaus needs access to your camera to record videos.",
+        "NSMicrophoneUsageDescription": "LaughHaus needs access to your microphone to record audio.",
+        "NSPhotoLibraryUsageDescription": "LaughHaus needs access to your photo library to choose videos to share."
+      }
     },
     "android": {
       "adaptiveIcon": {
