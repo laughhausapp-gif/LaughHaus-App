@@ -1,41 +1,45 @@
-import React, { useState, useRef, useCallback } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import { Plus, Search } from 'lucide-react-native';
+import React, { useCallback, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
+  ActivityIndicator,
   Dimensions,
-  ViewToken,
-  StatusBar,
+  FlatList,
   LayoutChangeEvent,
   Platform,
+  Pressable,
   RefreshControl,
-  ActivityIndicator,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+  ViewToken,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Search, Plus } from 'lucide-react-native';
-import { router } from 'expo-router';
-import * as Haptics from 'expo-haptics';
-import { FeedVideo } from '../../components/feed/FeedVideo';
+import { MoreSheet, ShareSheet } from '../../components/feed/ActionSheets';
 import { CommentsSheet } from '../../components/feed/CommentsSheet';
-import { ShareSheet, MoreSheet } from '../../components/feed/ActionSheets';
+import { FeedVideo } from '../../components/feed/FeedVideo';
 import { Avatar } from '../../components/ui/Avatar';
-import { users, currentUser, registerUser } from '../../data/users';
-import { Video } from '../../types';
-import { formatBackendVideo } from '../../data/videos';
-import { useApp, formatBackendUser } from '../../contexts/AppContext';
+import { formatBackendUser, useApp } from '../../contexts/AppContext';
+import { usePreferences } from '../../contexts/PreferencesContext';
 import { useUpload } from '../../contexts/UploadContext';
+import { currentUser, registerUser, users } from '../../data/users';
+import { formatBackendVideo } from '../../data/videos';
 import { api } from '../../services/api/client';
+import { Video } from '../../types';
 
 const { height: WINDOW_HEIGHT } = Dimensions.get('window');
+const FEED_CACHE_KEY = 'laughhaus.cached_feed_for_you';
 
 const FEED_TABS = ['For You', 'Following'] as const;
 type FeedTab = (typeof FEED_TABS)[number];
 
 export default function HomeScreen() {
   const { guard, user: authUser } = useApp();
+  const { prefs } = usePreferences();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
@@ -52,47 +56,131 @@ export default function HomeScreen() {
   const [shareOpen, setShareOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
-  // Live Backend Feed State
+  // Live Backend Feed State (#6, #7, #10, #12)
   const [liveVideos, setLiveVideos] = useState<Video[]>([]);
   const [liveStories, setLiveStories] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [feedLoading, setFeedLoading] = useState(true);
   const [mutedVideoIds, setMutedVideoIds] = useState<Set<string>>(new Set());
+  const sessionSeedRef = useRef<string>(String(Date.now()));
+  const pageRef = useRef<number>(1);
+  const hasMoreRef = useRef<boolean>(true);
+  const loadingMoreRef = useRef<boolean>(false);
+  const cycleCountRef = useRef<number>(0);
 
-  const loadFeed = useCallback(async () => {
+  // #10: Instantly hydrate cached For You feed on launch so users never see a blank screen
+  React.useEffect(() => {
+    if (activeTab !== 'For You') return;
+    AsyncStorage.getItem(FEED_CACHE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setLiveVideos((prev) => (prev.length === 0 ? parsed : prev));
+          setFeedLoading(false);
+        }
+      })
+      .catch(() => { });
+  }, [activeTab]);
+
+  const filterAndFormatFeed = useCallback((rawList: any[]) => {
+    rawList.forEach((v: any) => {
+      if (v.user) {
+        registerUser(formatBackendUser(v.user));
+      }
+    });
+    const validData = rawList.filter(
+      (v: any) =>
+        (v.playbackUrl || v.thumbnailUrl) &&
+        !v.playbackUrl?.endsWith('.txt') &&
+        v.id !== 'v1' &&
+        v.id !== 'v2' &&
+        v.id !== 'v3' &&
+        v.user?.username !== 'amarabell' &&
+        v.user?.username !== 'marcus_comedy'
+    );
+    return validData.map(formatBackendVideo);
+  }, []);
+
+  const loadFeed = useCallback(async (rotateSeed = false) => {
+    if (rotateSeed) {
+      sessionSeedRef.current = String(Date.now());
+    }
+    pageRef.current = 1;
+    hasMoreRef.current = true;
+    cycleCountRef.current = 0;
+
     try {
       const tabKey = activeTab === 'Following' ? 'following' : 'for_you';
-      const res = await api.getFeed(tabKey, 1, 20);
+      const res = await api.getFeed(tabKey, 1, 20, {
+        seed: tabKey === 'for_you' ? sessionSeedRef.current : undefined,
+        interests: tabKey === 'for_you' ? prefs.interests : undefined,
+      });
       if (res?.data && res.data.length > 0) {
-        res.data.forEach((v: any) => {
-          if (v.user) {
-            registerUser(formatBackendUser(v.user));
-          }
-        });
-        const validData = res.data.filter(
-          (v: any) =>
-            (v.playbackUrl || v.thumbnailUrl) &&
-            !v.playbackUrl?.endsWith('.txt') &&
-            v.id !== 'v1' &&
-            v.id !== 'v2' &&
-            v.id !== 'v3' &&
-            v.user?.username !== 'amarabell' &&
-            v.user?.username !== 'marcus_comedy'
-        );
-        const formatted = validData.map(formatBackendVideo);
+        const formatted = filterAndFormatFeed(res.data);
         setLiveVideos(formatted);
+        hasMoreRef.current = Boolean(res.hasMore);
         if (formatted[0]) {
           setActiveVideo(formatted[0]);
         }
+        if (tabKey === 'for_you') {
+          AsyncStorage.setItem(FEED_CACHE_KEY, JSON.stringify(formatted.slice(0, 12))).catch(() => { });
+        }
       } else {
         setLiveVideos([]);
+        hasMoreRef.current = false;
       }
     } catch {
-      setLiveVideos([]);
+      // Keep any cached videos visible on transient network error
     } finally {
       setFeedLoading(false);
     }
-  }, [activeTab]);
+  }, [activeTab, prefs.interests, filterAndFormatFeed]);
+
+  // #7: Infinite scrolling + seamless feed looping so the feed never hits a dead end
+  const loadMoreFeed = useCallback(async () => {
+    if (loadingMoreRef.current || feedLoading) return;
+    loadingMoreRef.current = true;
+    try {
+      const tabKey = activeTab === 'Following' ? 'following' : 'for_you';
+      if (hasMoreRef.current) {
+        const nextPage = pageRef.current + 1;
+        const res = await api.getFeed(tabKey, nextPage, 20, {
+          seed: tabKey === 'for_you' ? sessionSeedRef.current : undefined,
+          interests: tabKey === 'for_you' ? prefs.interests : undefined,
+        });
+        if (res?.data && res.data.length > 0) {
+          const formatted = filterAndFormatFeed(res.data);
+          pageRef.current = nextPage;
+          hasMoreRef.current = Boolean(res.hasMore);
+          setLiveVideos((prev) => {
+            const existingIds = new Set(prev.map((v) => v.id));
+            const uniqueNew = formatted.filter((v) => !existingIds.has(v.id));
+            return uniqueNew.length > 0 ? [...prev, ...uniqueNew] : prev;
+          });
+        } else {
+          hasMoreRef.current = false;
+        }
+      } else if (tabKey === 'for_you' && liveVideos.length > 0 && cycleCountRef.current < 10) {
+        // Loop/cycle with a fresh rotated batch so users can keep scrolling continuously
+        cycleCountRef.current += 1;
+        const cycle = cycleCountRef.current;
+        const rotatedSeed = `${sessionSeedRef.current}-c${cycle}`;
+        const res = await api.getFeed('for_you', 1, 20, {
+          seed: rotatedSeed,
+          interests: prefs.interests,
+        });
+        if (res?.data && res.data.length > 0) {
+          const formatted = filterAndFormatFeed(res.data);
+          setLiveVideos((prev) => [...prev, ...formatted]);
+        }
+      }
+    } catch {
+      // Ignore transient pagination error
+    } finally {
+      loadingMoreRef.current = false;
+    }
+  }, [activeTab, feedLoading, liveVideos.length, prefs.interests, filterAndFormatFeed]);
 
   const loadStories = useCallback(async () => {
     try {
@@ -123,7 +211,7 @@ export default function HomeScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([loadFeed(), loadStories()]);
+    await Promise.all([loadFeed(true), loadStories()]);
     setRefreshing(false);
   };
 
@@ -157,7 +245,7 @@ export default function HomeScreen() {
       setFeedLoading(true);
       setActiveIndex(0);
     }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     setActiveTab(tab);
   };
 
@@ -177,9 +265,12 @@ export default function HomeScreen() {
       {/* Vertical Video Paging Feed */}
       <FlatList
         data={feedList}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item, index) => `${item.id}-${index}`}
         pagingEnabled
+        disableIntervalMomentum={true}
         showsVerticalScrollIndicator={false}
+        onEndReached={loadMoreFeed}
+        onEndReachedThreshold={0.6}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -226,8 +317,16 @@ export default function HomeScreen() {
         )}
         ListEmptyComponent={
           feedLoading || refreshing ? (
-            <View style={[styles.emptyContainer, { height: feedHeight, justifyContent: 'center', alignItems: 'center' }]}>
-              <ActivityIndicator size="large" color="#e51b2b" />
+            <View style={[styles.emptyContainer, { height: feedHeight, justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 36, paddingTop: topPadding + 90 }]}>
+              <View style={{ alignItems: 'center', marginTop: 120, gap: 12 }}>
+                <ActivityIndicator size="large" color="#ff3045" />
+                <Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13, fontWeight: '600' }}>Loading laughs...</Text>
+              </View>
+              <View style={{ width: '100%', gap: 10 }}>
+                <View style={{ width: 140, height: 14, borderRadius: 7, backgroundColor: 'rgba(255,255,255,0.12)' }} />
+                <View style={{ width: '75%', height: 12, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.08)' }} />
+                <View style={{ width: '50%', height: 12, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.08)' }} />
+              </View>
             </View>
           ) : (
             <View style={[styles.emptyContainer, { height: feedHeight }]}>

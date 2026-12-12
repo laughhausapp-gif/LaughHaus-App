@@ -24,6 +24,8 @@ export interface Video {
   hashtags: string[];
   sound: string;
   soundId: string;
+  soundTitle?: string;
+  soundAuthor?: string;
   duration: string;
   durationSeconds: number;
   likes: string;
@@ -36,6 +38,7 @@ export interface Video {
   isSaved?: boolean;
   kind?: 'video' | 'photo';
   mediaEdit?: any;
+  user?: User;
 }
 
 export interface Comment {

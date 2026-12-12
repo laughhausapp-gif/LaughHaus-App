@@ -8,9 +8,11 @@ import {
   Alert,
   TextInput,
   ActivityIndicator,
+  Share,
 } from 'react-native';
 import {
   Link,
+  Share2,
   Repeat2,
   Bookmark,
   Download,
@@ -24,7 +26,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as MediaLibrary from 'expo-media-library';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import * as Clipboard from 'expo-clipboard';
 import { BottomSheet } from '../ui/BottomSheet';
@@ -85,21 +87,60 @@ const FALLBACK_FRIENDS: ShareFriend[] = [
 
 async function saveMediaToGallery(video?: Video, toast?: (msg: string) => void) {
   if (!video) return;
-  const mediaUrl = video.videoUri || video.poster;
+  let mediaUrl = video.videoUri || video.poster;
   if (!mediaUrl) {
     toast?.('No media available to download');
     return;
   }
-  toast?.('Saving media to device...');
+  const isPhoto = video.kind === 'photo' || !video.videoUri;
+  toast?.(isPhoto ? 'Saving photo to gallery...' : 'Preparing video download...');
+
   try {
-    const isPhoto = video.kind === 'photo' || !video.videoUri;
+    // Cloudflare Stream HLS manifests (.m3u8) cannot be saved directly as MP4.
+    // Ask our backend to enable/fetch Cloudflare Stream's direct MP4 download URL.
+    if (!isPhoto && mediaUrl.includes('.m3u8')) {
+      let mp4Url: string | undefined;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await api.getVideoDownloadUrl(video.id).catch(() => null);
+        if (res?.status === 'ready' && res.url) {
+          mp4Url = res.url;
+          break;
+        }
+        if (res?.status === 'inprogress' && attempt === 0) {
+          toast?.('Preparing MP4 video, please wait...');
+          await new Promise((r) => setTimeout(r, 3500));
+          continue;
+        }
+        break;
+      }
+
+      if (!mp4Url) {
+        // One last direct check in case MP4 is already enabled on Cloudflare
+        const directCandidate = mediaUrl.replace(/\/manifest\/video\.m3u8.*$/, '/downloads/default.mp4');
+        const head = await fetch(directCandidate, { method: 'HEAD' }).catch(() => null);
+        if (head?.ok) {
+          mp4Url = directCandidate;
+        }
+      }
+
+      if (!mp4Url) {
+        toast?.('Video download is still preparing. Please try again in a few seconds.');
+        return;
+      }
+      mediaUrl = mp4Url;
+    }
+
     const ext = isPhoto ? 'jpg' : 'mp4';
     const filename = `laughhaus_${video.id}_${Date.now()}.${ext}`;
     const targetUri = `${FileSystem.cacheDirectory}${filename}`;
 
     let localUri = mediaUrl;
     if (mediaUrl.startsWith('http')) {
+      toast?.(isPhoto ? 'Downloading photo...' : 'Downloading video...');
       const downloadRes = await FileSystem.downloadAsync(mediaUrl, targetUri);
+      if (downloadRes.status < 200 || downloadRes.status >= 300) {
+        throw new Error('Could not download media file from server.');
+      }
       localUri = downloadRes.uri;
     }
 
@@ -107,7 +148,7 @@ async function saveMediaToGallery(video?: Video, toast?: (msg: string) => void) 
     if (status === 'granted') {
       await MediaLibrary.createAssetAsync(localUri);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      toast?.(isPhoto ? 'Photo saved to camera roll!' : 'Video saved to camera roll!');
+      toast?.(isPhoto ? 'Photo saved to gallery!' : 'Video saved to gallery!');
     } else {
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
@@ -118,7 +159,7 @@ async function saveMediaToGallery(video?: Video, toast?: (msg: string) => void) 
     }
   } catch (err: any) {
     console.warn('Download error:', err);
-    toast?.('Could not save media: ' + (err?.message || 'unknown error'));
+    toast?.('Could not save media. Please try again.');
   }
 }
 
@@ -224,7 +265,11 @@ export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
         ? `Check out this post: "${video.caption}"`
         : 'Shared a video with you';
 
-      const imageUrl = video?.poster || video?.videoUri;
+      const basePoster = video?.poster || video?.videoUri;
+      const imageUrl =
+        basePoster && video?.id
+          ? `${basePoster.split('#lh_video_id=')[0]}#lh_video_id=${video.id}`
+          : basePoster;
 
       await Promise.all(
         recipientIds.map((receiverId) =>
@@ -270,10 +315,23 @@ export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
   const handleCopyLink = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     onClose();
-    const shareUrl = video?.id ? `https://laughhaus.me/video/${video.id}` : 'https://laughhaus.me';
+    const shareUrl = video?.id ? `https://www.laughhaus.me/video/${video.id}` : 'https://www.laughhaus.me';
     await Clipboard.setStringAsync(shareUrl);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     toast('Link copied to clipboard!');
+  };
+
+  const handleNativeShare = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const shareUrl = video?.id ? `https://www.laughhaus.me/video/${video.id}` : 'https://www.laughhaus.me';
+    const captionLine = video?.caption ? `${video.caption}\n` : 'Check out this clip on LaughHaus!\n';
+    onClose();
+    try {
+      await Share.share({
+        message: `${captionLine}${shareUrl}`,
+        url: shareUrl,
+      });
+    } catch {}
   };
 
   const handleRepost = () => {
@@ -445,6 +503,13 @@ export function ShareSheet({ open, onClose, video }: ShareSheetProps) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, gap: 16, paddingBottom: 16 }}
         >
+          <Pressable onPress={handleNativeShare} style={styles.actionItem}>
+            <View style={[styles.iconCircle, { backgroundColor: colors.brand }]}>
+              <Share2 size={20} color="#ffffff" />
+            </View>
+            <Text style={[styles.actionLabel, { color: colors.ink }]}>Share via...</Text>
+          </Pressable>
+
           <Pressable onPress={handleCopyLink} style={styles.actionItem}>
             <View style={[styles.iconCircle, { backgroundColor: colors.surface2 }]}>
               <Link size={20} color={colors.ink} />

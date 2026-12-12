@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,52 +8,90 @@ import {
   Dimensions,
   Platform,
   StatusBar,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
-import { ArrowLeft, Hash, Bookmark, Play } from 'lucide-react-native';
+import { ArrowLeft, Hash, Bookmark, Play, Film } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Button } from '../../components/ui/Button';
-import { hashtags } from '../../data/discover';
-import { videos } from '../../data/videos';
-import { resolveAsset } from '../../data/assets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
+import { api } from '../../services/api/client';
+import { formatBackendVideo, registerVideo } from '../../data/videos';
+import { registerUser } from '../../data/users';
+import { Video } from '../../types';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_ITEM_SIZE = (SCREEN_WIDTH - 4) / 3;
 
 export default function HashtagScreen() {
   const { tag } = useLocalSearchParams<{ tag: string }>();
-  const hashtagItem = hashtags.find((h) => h.tag.toLowerCase() === tag?.toLowerCase()) ?? {
-    id: 'h1',
-    tag: tag ?? 'Laughs',
-    views: '12.4M',
-    posts: '8.4K',
-  };
+  const cleanTag = (tag ?? 'comedy').replace(/^#/, '');
 
   const { colors } = useTheme();
   const { toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
-    Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0
+    Platform.OS === 'android' ? StatusBar.currentHeight || 28 : 0
   );
   const [following, setFollowing] = useState(false);
+  const [videosList, setVideosList] = useState<Video[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const taggedVideos = videos.filter((v) =>
-    v.hashtags.some((h) => h.toLowerCase() === tag?.toLowerCase())
-  );
-  const displayVideos = taggedVideos.length > 0 ? taggedVideos : videos;
+  useEffect(() => {
+    let isMounted = true;
+    api
+      .getFeed('for_you', 1, 50)
+      .then((res) => {
+        if (!isMounted) return;
+        if (res?.data && Array.isArray(res.data)) {
+          const all = res.data
+            .filter((v: any) => v && v.id && v.id !== 'v1' && v.id !== 'v2' && v.id !== 'v3')
+            .map(formatBackendVideo);
+
+          const matched = all.filter((v: Video) => {
+            const hasInTags = v.hashtags?.some(
+              (h) => h.replace(/^#/, '').toLowerCase() === cleanTag.toLowerCase()
+            );
+            const hasInCaption = v.caption?.toLowerCase().includes(`#${cleanTag.toLowerCase()}`);
+            return hasInTags || hasInCaption;
+          });
+
+          const finalVideos = matched.length > 0 ? matched : all;
+          setVideosList(finalVideos);
+          finalVideos.forEach((v: Video) => {
+            registerVideo(v);
+            if (v.user) registerUser(v.user);
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [cleanTag]);
 
   const toggleFollow = () => {
     setFollowing((prev) => {
       const next = !prev;
-      toast(next ? `Following #${hashtagItem.tag}` : `Unfollowed #${hashtagItem.tag}`);
+      toast(next ? `Following #${cleanTag}` : `Unfollowed #${cleanTag}`);
       return next;
     });
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  };
+
+  const handleVideoPress = (video: Video) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    registerVideo(video);
+    if (video.user) registerUser(video.user);
+    router.push(`/video/${video.id}` as any);
   };
 
   return (
@@ -63,7 +101,7 @@ export default function HashtagScreen() {
         <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
           <ArrowLeft size={22} color={colors.ink} />
         </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>#{hashtagItem.tag}</Text>
+        <Text style={[styles.headerTitle, { color: colors.ink }]}>#{cleanTag}</Text>
         <Pressable onPress={toggleFollow} style={styles.backBtn} hitSlop={12}>
           <Bookmark
             size={22}
@@ -79,9 +117,9 @@ export default function HashtagScreen() {
           <View style={[styles.hashIconWrap, { backgroundColor: colors.surface2 }]}>
             <Hash size={36} color={colors.brand} />
           </View>
-          <Text style={[styles.title, { color: colors.ink }]}>#{hashtagItem.tag}</Text>
+          <Text style={[styles.title, { color: colors.ink }]}>#{cleanTag}</Text>
           <Text style={[styles.stats, { color: colors.muted }]}>
-            {hashtagItem.views} views · {hashtagItem.posts} videos
+            {videosList.length} {videosList.length === 1 ? 'video' : 'videos'}
           </Text>
           <View style={{ width: 140, marginTop: 14 }}>
             <Button
@@ -96,25 +134,37 @@ export default function HashtagScreen() {
         </View>
 
         {/* Video Grid */}
-        <View style={styles.gridContainer}>
-          {displayVideos.map((video) => (
-            <Pressable
-              key={video.id}
-              onPress={() => router.push(`/video/${video.id}` as any)}
-              style={styles.gridCard}
-            >
-              <Image
-                source={resolveAsset(video.poster)}
-                style={styles.gridImage}
-                contentFit="cover"
-              />
-              <View style={styles.gridOverlay}>
-                <Play size={11} color="#ffffff" fill="#ffffff" />
-                <Text style={styles.gridViews}>{video.views}</Text>
-              </View>
-            </Pressable>
-          ))}
-        </View>
+        {loading ? (
+          <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+            <ActivityIndicator size="small" color={colors.brand} />
+          </View>
+        ) : videosList.length > 0 ? (
+          <View style={styles.gridContainer}>
+            {videosList.map((video) => (
+              <Pressable
+                key={video.id}
+                onPress={() => handleVideoPress(video)}
+                style={styles.gridCard}
+              >
+                <Image
+                  source={{ uri: api.resolveMediaUrl(video.poster || video.videoUri) }}
+                  style={styles.gridImage}
+                  contentFit="cover"
+                  transition={150}
+                />
+                <View style={styles.gridOverlay}>
+                  <Play size={11} color="#ffffff" fill="#ffffff" />
+                  <Text style={styles.gridViews}>{video.views || video.likes || '0'}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <View style={{ alignItems: 'center', paddingVertical: 40, gap: 8 }}>
+            <Film size={36} color={colors.muted} />
+            <Text style={{ color: colors.ink, fontWeight: '700' }}>No videos for this tag</Text>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -182,7 +232,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,

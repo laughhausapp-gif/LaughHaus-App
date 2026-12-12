@@ -2,28 +2,46 @@
   "expo": {
     "name": "LaughHaus",
     "slug": "laughhausNew-app",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
-    "icon": "./assets/images/laughhausIcon1080.png",
-    "scheme": "laughhausnewapp",
+    "icon": "./assets/images/laughhausIcon1024.png",
+    "scheme": ["laughhausnewapp", "me.laughhaus.app"],
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/laughhausIcon1080.png",
+      "icon": "./assets/images/laughhausIcon1024.png",
       "bundleIdentifier": "me.laughhaus.app",
       "supportsTablet": false,
+      "associatedDomains": [
+        "applinks:laughhaus.me",
+        "applinks:www.laughhaus.me"
+      ],
       "infoPlist": {
         "NSCameraUsageDescription": "LaughHaus needs access to your camera to record videos.",
         "NSMicrophoneUsageDescription": "LaughHaus needs access to your microphone to record audio.",
-        "NSPhotoLibraryUsageDescription": "LaughHaus needs access to your photo library to choose videos to share."
+        "NSPhotoLibraryUsageDescription": "LaughHaus needs access to your photo library to choose videos to share.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#000000",
-        "foregroundImage": "./assets/images/laughhausIcon512.png"
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/images/laughhausIconAdaptive.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "me.laughhaus.app",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "laughhaus.me", "pathPrefix": "/video" },
+            { "scheme": "https", "host": "www.laughhaus.me", "pathPrefix": "/video" },
+            { "scheme": "https", "host": "laughhaus.me", "pathPrefix": "/user" },
+            { "scheme": "https", "host": "www.laughhaus.me", "pathPrefix": "/user" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",

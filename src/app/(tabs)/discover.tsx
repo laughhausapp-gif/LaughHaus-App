@@ -8,6 +8,7 @@ import {
   Platform,
   StatusBar,
   Dimensions,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -38,15 +39,20 @@ export default function DiscoverScreen() {
   const [selectedCategory, setSelectedCategory] = useState('Trending');
   const [feedVideos, setFeedVideos] = useState<any[]>([]);
   const [creators, setCreators] = useState<any[]>([]);
+  const [loadingCategory, setLoadingCategory] = useState(false);
 
+  // #17 & #25: Re-fetch real backend videos whenever an Explore category chip is selected
   React.useEffect(() => {
-    api.getFeed('for_you', 1, 10)
+    let mounted = true;
+    setLoadingCategory(true);
+    api.getFeed('for_you', 1, 20, { category: selectedCategory })
       .then((res) => {
+        if (!mounted) return;
         if (res?.data && res.data.length > 0) {
           const valid = res.data.filter(
             (v: any) =>
-              v.playbackUrl &&
-              !v.playbackUrl.includes('/uploads/') &&
+              (v.playbackUrl || v.thumbnailUrl) &&
+              !v.playbackUrl?.includes('/uploads/') &&
               v.id !== 'v1' &&
               v.id !== 'v2' &&
               v.id !== 'v3' &&
@@ -54,10 +60,22 @@ export default function DiscoverScreen() {
               v.user?.username !== 'marcus_comedy'
           );
           setFeedVideos(valid);
+        } else {
+          setFeedVideos([]);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (mounted) setFeedVideos([]);
+      })
+      .finally(() => {
+        if (mounted) setLoadingCategory(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [selectedCategory]);
 
+  React.useEffect(() => {
     api.searchUsers('')
       .then((users) => {
         if (users && users.length > 0) {
@@ -139,6 +157,12 @@ export default function DiscoverScreen() {
             );
           })}
         </ScrollView>
+
+        {loadingCategory && (
+          <View style={{ paddingVertical: 14, alignItems: 'center' }}>
+            <ActivityIndicator size="small" color={colors.brand} />
+          </View>
+        )}
 
         {/* Featured Banner Hero */}
         {featured ? (

@@ -423,7 +423,6 @@ const LEGAL_KEYS = [
   'Cookie Policy',
   'Safety Guidelines',
   'Account Deletion',
-  'Licenses',
 ];
 
 export function LegalView({ onBack }: LegalViewProps) {

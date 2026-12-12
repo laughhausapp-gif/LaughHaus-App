@@ -343,11 +343,6 @@ export default function SettingsScreen() {
             label: 'Creator tools',
             onPress: () => router.push('/studio' as any),
           })}
-          {renderSettingRow({
-            icon: Sparkles,
-            label: 'Effects',
-            onPress: () => setEffectsOpen(true),
-          })}
         </View>
 
         {/* SUPPORT AND ABOUT SECTION */}

@@ -73,7 +73,9 @@ export function formatBackendVideo(v: any): Video {
     caption: v.caption || '',
     hashtags: v.tags || [],
     sound: v.sound || v.soundTitle || 'Original Audio',
-    soundId: 's1',
+    soundId: v.soundId || 's1',
+    soundTitle: v.soundTitle || v.sound,
+    soundAuthor: v.soundAuthor,
     duration: typeof v.duration === 'number'
       ? `${Math.floor(v.duration / 60)}:${String(Math.floor(v.duration % 60)).padStart(2, '0')}`
       : (v.duration || '0:30'),
@@ -88,6 +90,16 @@ export function formatBackendVideo(v: any): Video {
     isSaved: Boolean(v.isSaved ?? v.isBookmarked),
     kind: isPhoto ? 'photo' : (v.kind || 'video'),
     mediaEdit: v.mediaEdit || undefined,
+    user: v.user ? {
+      id: v.user.id || v.userId || '',
+      name: v.user.name || v.user.username || 'User',
+      username: (v.user.username || 'user').replace(/^@+/, ''),
+      avatar: v.user.avatar || '',
+      verified: Boolean(v.user.verified),
+      followers: String(v.user.followersCount ?? v.user._count?.followers ?? '0'),
+      following: String(v.user.followingCount ?? '0'),
+      likes: String(v.user.likesCount ?? '0'),
+    } : undefined,
   };
 
   if (formatted.id) {

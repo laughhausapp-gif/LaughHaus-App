@@ -10,6 +10,7 @@ import {
   AppState,
   AppStateStatus,
   Image as RNImage,
+  PanResponder,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -188,8 +189,14 @@ export function FeedVideo({
       filterOverlayColor = null;
   }
 
-  // Playback progress
+  // Playback progress & scrubbing (#15)
   const [progress, setProgress] = useState(0);
+  const [currentSec, setCurrentSec] = useState(0);
+  const [durationSec, setDurationSec] = useState(video.durationSeconds || 0);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const isScrubbingRef = useRef(false);
+  const userPausedRef = useRef(false);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Animations
   const heartScale = useRef(new Animated.Value(0)).current;
@@ -249,25 +256,36 @@ export function FeedVideo({
     return () => sub.remove();
   }, [player]);
 
-  // Handle AppState changes (minimize and return to foreground)
+  // Handle AppState changes (minimize and return to foreground) (#16)
   useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
       if (nextAppState === 'active') {
-        if (shouldPlay && isPlaying) {
+        if (shouldPlay && !userPausedRef.current) {
           try {
+            player.muted = Boolean(isMuted);
+            player.volume = isMuted ? 0 : 1;
             player.play();
+            setIsPlaying(true);
+          } catch {}
+        } else {
+          try {
+            player.pause();
+            player.muted = true;
+            player.volume = 0;
           } catch {}
         }
       } else if (nextAppState.match(/inactive|background/)) {
         try {
           player.pause();
+          player.muted = true;
+          player.volume = 0;
         } catch {}
       }
     };
 
     const sub = AppState.addEventListener('change', handleAppStateChange);
     return () => sub.remove();
-  }, [shouldPlay, isPlaying, player]);
+  }, [shouldPlay, isMuted, player]);
 
   // Auto-retry if video stream had a temporary error (e.g., Cloudflare encoding)
   useEffect(() => {
@@ -282,6 +300,8 @@ export function FeedVideo({
     }
   }, [playerStatus, videoSource, shouldPlay, player]);
 
+  const prevShouldPlayRef = useRef<boolean>(false);
+
   useEffect(() => {
     if (!player) return;
     if (isPhoto) {
@@ -291,20 +311,35 @@ export function FeedVideo({
       return;
     }
     if (shouldPlay) {
+      // #2: Reset playback to 00:00 whenever returning to an active feed clip
+      if (!prevShouldPlayRef.current) {
+        try {
+          player.currentTime = 0;
+        } catch {}
+        setProgress(0);
+        setCurrentSec(0);
+        userPausedRef.current = false;
+      }
       player.muted = Boolean(isMuted);
       player.volume = isMuted ? 0 : 1;
-      player.play();
-      setIsPlaying(true);
+      if (!userPausedRef.current) {
+        player.play();
+        setIsPlaying(true);
+      }
     } else {
       player.pause();
       player.muted = true;
       player.volume = 0;
       setIsPlaying(false);
     }
+    prevShouldPlayRef.current = shouldPlay;
   }, [shouldPlay, player, isPhoto, isMuted]);
 
   useEffect(() => {
     return () => {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+      }
       try {
         player.pause();
         player.muted = true;
@@ -315,21 +350,75 @@ export function FeedVideo({
 
   // Track progress
   useEffect(() => {
-    if (!isActive || !isPlaying || video.kind === 'photo') return;
+    if (!isActive || video.kind === 'photo') return;
     const interval = setInterval(() => {
+      if (isScrubbingRef.current) return;
       if (player.duration > 0) {
+        setDurationSec(player.duration);
+        setCurrentSec(player.currentTime);
         setProgress((player.currentTime / player.duration) * 100);
       }
-    }, 250);
+    }, 200);
     return () => clearInterval(interval);
-  }, [isActive, isPlaying, player, video.kind]);
+  }, [isActive, player, video.kind]);
 
-  // Handle single tap to toggle play/pause, double tap to like
+  const formatTime = (sec: number) => {
+    const s = Math.max(0, Math.floor(sec));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  // #15: Interactive scrubbable timeline seek bar
+  const seekToX = (pageX: number) => {
+    const ratio = Math.min(1, Math.max(0, pageX / WINDOW_WIDTH));
+    const total = player.duration > 0 ? player.duration : durationSec;
+    setProgress(ratio * 100);
+    if (total > 0) {
+      const target = ratio * total;
+      setCurrentSec(target);
+      try {
+        player.currentTime = target;
+      } catch {}
+    }
+  };
+
+  const seekPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => !isPhoto,
+        onMoveShouldSetPanResponder: () => !isPhoto,
+        onPanResponderGrant: (evt) => {
+          isScrubbingRef.current = true;
+          setIsScrubbing(true);
+          seekToX(evt.nativeEvent.pageX);
+          Haptics.selectionAsync().catch(() => {});
+        },
+        onPanResponderMove: (evt) => {
+          seekToX(evt.nativeEvent.pageX);
+        },
+        onPanResponderRelease: (evt) => {
+          seekToX(evt.nativeEvent.pageX);
+          isScrubbingRef.current = false;
+          setIsScrubbing(false);
+        },
+        onPanResponderTerminate: () => {
+          isScrubbingRef.current = false;
+          setIsScrubbing(false);
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isPhoto, player, durationSec]
+  );
+
+  // #1: Reliable single tap to toggle play/pause, double tap to like
   const handlePressVideo = () => {
     const now = Date.now();
-    const DOUBLE_PRESS_DELAY = 200;
+    const DOUBLE_PRESS_DELAY = 220;
 
-    if (now - lastTapRef.current < DOUBLE_PRESS_DELAY) {
+    if (lastTapRef.current && now - lastTapRef.current < DOUBLE_PRESS_DELAY) {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
       lastTapRef.current = 0;
       guard(() => {
         if (!liked) {
@@ -343,18 +432,28 @@ export function FeedVideo({
       });
     } else {
       lastTapRef.current = now;
-      setTimeout(() => {
-        if (lastTapRef.current !== 0 && Date.now() - lastTapRef.current >= DOUBLE_PRESS_DELAY) {
-          if (video.kind !== 'photo') {
-            if (isPlaying) {
-              player.pause();
-              setIsPlaying(false);
-            } else {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+      }
+      singleTapTimerRef.current = setTimeout(() => {
+        singleTapTimerRef.current = null;
+        lastTapRef.current = 0;
+        if (video.kind !== 'photo') {
+          if (userPausedRef.current || !isPlaying) {
+            userPausedRef.current = false;
+            try {
+              player.muted = Boolean(isMuted);
+              player.volume = isMuted ? 0 : 1;
               player.play();
-              setIsPlaying(true);
-            }
+            } catch {}
+            setIsPlaying(true);
+          } else {
+            userPausedRef.current = true;
+            try {
+              player.pause();
+            } catch {}
+            setIsPlaying(false);
           }
-          lastTapRef.current = 0;
         }
       }, DOUBLE_PRESS_DELAY);
     }
@@ -464,8 +563,8 @@ export function FeedVideo({
 
   return (
     <View style={[styles.container, itemHeight ? { height: itemHeight } : null]}>
-      {/* Video / Poster Background */}
-      <Pressable onPress={handlePressVideo} style={StyleSheet.absoluteFill}>
+      {/* Video / Poster Background (pointerEvents="none" so native VideoView never swallows taps) */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {isPhoto ? (
           <Image
             source={resolveAsset(video.poster)}
@@ -508,9 +607,58 @@ export function FeedVideo({
           />
         )}
 
+        {/* Saved Text Overlays positioned at user's chosen x/y (#5) */}
+        {Array.isArray(video.mediaEdit?.texts) &&
+          video.mediaEdit.texts.map((layer: any, idx: number) => (
+            <View
+              key={layer.id || `txt-${idx}`}
+              pointerEvents="none"
+              style={{
+                ...StyleSheet.absoluteFill,
+                alignItems: 'center',
+                justifyContent: 'center',
+                zIndex: 8,
+              }}
+            >
+              <View
+                style={{
+                  transform: [
+                    { translateX: Number(layer.x) || 0 },
+                    { translateY: Number(layer.y) || 0 },
+                  ],
+                }}
+              >
+                <Text
+                  style={{
+                    color: layer.color || '#ffffff',
+                    fontSize: layer.size || 22,
+                    fontWeight: '800',
+                    textAlign: 'center',
+                    backgroundColor:
+                      layer.style === 'Highlight'
+                        ? layer.color || '#ff3045'
+                        : layer.bg || 'rgba(0,0,0,0.45)',
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    borderRadius: 6,
+                    overflow: 'hidden',
+                  }}
+                >
+                  {layer.text}
+                </Text>
+              </View>
+            </View>
+          ))}
+      </View>
+
+      {/* Full-Screen Tap Target: tapping ANYWHERE on the screen pauses/resumes video */}
+      <Pressable
+        onPress={handlePressVideo}
+        style={[StyleSheet.absoluteFill, { zIndex: 10 }]}
+      >
         {/* Paused Icon Overlay */}
         {!isPhoto && !isPlaying && playerStatus !== 'error' && (
-          <View style={styles.pausedOverlay}>
+          <View style={styles.pausedOverlay} pointerEvents="none">
             <View style={styles.playIconCircle}>
               <Play size={36} color="#ffffff" fill="#ffffff" style={{ marginLeft: 4 }} />
             </View>
@@ -519,7 +667,7 @@ export function FeedVideo({
 
         {/* Center Heart Burst */}
         {showHeartBurst && (
-          <View style={styles.pausedOverlay}>
+          <View style={styles.pausedOverlay} pointerEvents="none">
             <Animated.View style={{ transform: [{ scale: heartScale }] }}>
               <Heart size={96} color="#ff3045" fill="#ff3045" />
             </Animated.View>
@@ -671,15 +819,38 @@ export function FeedVideo({
         </Pressable>
       </View>
 
-      {/* Video Progress Bar at the very bottom */}
-      <View style={styles.progressBarBackground}>
+      {/* Scrubbing Timestamp Pill (#15) */}
+      {!isPhoto && isScrubbing && (
+        <View style={styles.scrubTimePill} pointerEvents="none">
+          <Text style={styles.scrubTimeText}>
+            {formatTime(currentSec)} / {formatTime(durationSec)}
+          </Text>
+        </View>
+      )}
+
+      {/* Interactive Timeline Seek Bar (#15) */}
+      {!isPhoto && (
         <View
-          style={[
-            styles.progressBarFill,
-            { width: `${Math.min(100, Math.max(0, progress))}%` },
-          ]}
-        />
-      </View>
+          style={styles.seekTouchArea}
+          {...seekPanResponder.panHandlers}
+        >
+          <View style={[styles.progressBarBackground, isScrubbing && styles.progressBarActive]}>
+            <View
+              style={[
+                styles.progressBarFill,
+                { width: `${Math.min(100, Math.max(0, progress))}%` },
+              ]}
+            />
+            <View
+              style={[
+                styles.seekThumb,
+                isScrubbing && styles.seekThumbActive,
+                { left: `${Math.min(98, Math.max(0, progress))}%` },
+              ]}
+            />
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -815,18 +986,60 @@ const styles = StyleSheet.create({
     textShadowRadius: 3,
     flex: 1,
   },
-  progressBarBackground: {
+  seekTouchArea: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: 2.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-    zIndex: 30,
+    height: 26,
+    justifyContent: 'flex-end',
+    zIndex: 35,
+  },
+  progressBarBackground: {
+    width: '100%',
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  progressBarActive: {
+    height: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.35)',
   },
   progressBarFill: {
     height: '100%',
+    backgroundColor: '#ff3045',
+  },
+  seekThumb: {
+    position: 'absolute',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     backgroundColor: '#ffffff',
+    marginLeft: -4,
+    top: -2.5,
+  },
+  seekThumbActive: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    marginLeft: -7,
+    top: -4,
+  },
+  scrubTimePill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    bottom: 42,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 16,
+    zIndex: 40,
+  },
+  scrubTimeText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
   },
   processingBadge: {
     position: 'absolute',

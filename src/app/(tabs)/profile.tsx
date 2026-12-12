@@ -30,6 +30,7 @@ import {
   Copy,
   Send,
   Image as ImageIcon,
+  FileText,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
@@ -42,6 +43,7 @@ import { useApp, formatBackendUser } from '../../contexts/AppContext';
 import { useUpload } from '../../contexts/UploadContext';
 import { api } from '../../services/api/client';
 import { userInteractions, mergeVideoLists } from '../../data/userInteractions';
+import { getDrafts, PostDraft } from '../../data/drafts';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_ITEM_SIZE = (SCREEN_WIDTH - 4) / 3;
@@ -62,6 +64,7 @@ export default function ProfileScreen() {
   const [repostedVideos, setRepostedVideos] = useState<any[]>([]);
   const [likedVideos, setLikedVideos] = useState<any[]>([]);
   const [savedVideos, setSavedVideos] = useState<any[]>([]);
+  const [drafts, setDrafts] = useState<PostDraft[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
   const [loadingTabVideos, setLoadingTabVideos] = useState(false);
 
@@ -164,6 +167,7 @@ export default function ProfileScreen() {
       fetchUserVideos();
       fetchTabVideos();
       refreshProfile();
+      getDrafts().then(setDrafts).catch(() => {});
     }, [fetchUserVideos, fetchTabVideos, refreshProfile])
   );
 
@@ -608,12 +612,12 @@ export default function ProfileScreen() {
         </View>
 
         {/* Video Grid Feed */}
-        {(loadingVideos && profileTab === 'videos' && myVideos.length === 0) ||
+        {(loadingVideos && profileTab === 'videos' && myVideos.length === 0 && drafts.length === 0) ||
         (loadingTabVideos && profileTab !== 'videos' && myVideos.length === 0) ? (
           <View style={[styles.emptyContainer, { minHeight: 200, justifyContent: 'center' }]}>
             <ActivityIndicator size="small" color={colors.brand} />
           </View>
-        ) : myVideos.length === 0 ? (
+        ) : myVideos.length === 0 && !(profileTab === 'videos' && drafts.length > 0) ? (
           <View style={styles.emptyContainer}>
             {profileTab === 'videos' ? (
               <>
@@ -675,6 +679,39 @@ export default function ProfileScreen() {
           </View>
         ) : (
           <View style={styles.gridContainer}>
+            {profileTab === 'videos' && drafts.length > 0 && (
+              <Pressable
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  router.push('/studio' as any);
+                }}
+                style={[styles.gridCard, { backgroundColor: colors.surface2 }]}
+              >
+                {drafts[0].thumbnail || (drafts[0].kind === 'photo' && drafts[0].src) ? (
+                  <Image
+                    source={{ uri: drafts[0].thumbnail || drafts[0].src }}
+                    style={styles.gridImage}
+                    contentFit="cover"
+                  />
+                ) : null}
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      backgroundColor: 'rgba(0,0,0,0.48)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 4,
+                    },
+                  ]}
+                >
+                  <FileText size={22} color="#ffffff" />
+                  <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800' }}>
+                    Drafts: {drafts.length}
+                  </Text>
+                </View>
+              </Pressable>
+            )}
             {myVideos.map((video) => (
               <Pressable
                 key={video.id}

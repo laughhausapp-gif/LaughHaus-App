@@ -73,16 +73,6 @@ export const legalDocs: Record<string, LegalDoc> = {
     { heading: 'Get help', body: 'If you feel unsafe, block the account, report it and talk to someone you trust. In an emergency, contact local emergency services.' }]
 
   },
-  Licenses: {
-    intro: 'LaughHaus is built with the help of open-source software. We are grateful to these projects.',
-    sections: [
-    { heading: 'React', body: 'MIT License. Copyright © Meta Platforms, Inc. and affiliates.' },
-    { heading: 'Framer Motion', body: 'MIT License. Copyright © Framer B.V.' },
-    { heading: 'Lucide Icons', body: 'ISC License. Copyright © Lucide Contributors.' },
-    { heading: 'Recharts', body: 'MIT License. Copyright © Recharts Group.' },
-    { heading: 'Inter typeface', body: 'SIL Open Font License 1.1. Copyright © The Inter Project Authors.' }]
-
-  },
   'About LaughHaus': {
     intro: 'LaughHaus — Where Everyone Comes to Laugh.',
     sections: [

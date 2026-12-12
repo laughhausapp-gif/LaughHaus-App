@@ -20,6 +20,7 @@ interface BottomSheetProps {
   children: ReactNode;
   height?: number;
   maxHeight?: number;
+  backdropOpacity?: number;
 }
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -32,6 +33,7 @@ export function BottomSheet({
   children,
   height,
   maxHeight = SCREEN_HEIGHT * 0.85,
+  backdropOpacity = 0.55,
 }: BottomSheetProps) {
   const { colors } = useTheme();
 
@@ -47,7 +49,10 @@ export function BottomSheet({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.overlay}
       >
-        <Pressable style={styles.backdrop} onPress={onClose} />
+        <Pressable
+          style={[styles.backdrop, { backgroundColor: `rgba(0, 0, 0, ${backdropOpacity})` }]}
+          onPress={onClose}
+        />
         <View
           style={[
             styles.sheet,

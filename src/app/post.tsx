@@ -35,11 +35,13 @@ import { MediaCanvas } from '../components/media/MediaCanvas';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Avatar } from '../components/ui/Avatar';
 import { defaultEdit } from '../data/mediaFilters';
+import { categories as discoverCategories } from '../data/discover';
 import { useApp } from '../contexts/AppContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useUpload } from '../contexts/UploadContext';
 import { EditedMedia, EffectId } from '../types/media';
 import { api } from '../services/api/client';
+import { saveDraft, getDraftById, deleteDraft } from '../data/drafts';
 
 type Destination = 'feed' | 'story' | 'both';
 
@@ -73,8 +75,6 @@ const permissionKeys = [
   'Allow comments',
   'Allow reposts',
   'Allow downloads',
-  'Allow Duet',
-  'Allow Stitch',
 ] as const;
 
 const popularLocations = [
@@ -105,6 +105,7 @@ export default function PostCreateScreen() {
   );
 
   const params = useLocalSearchParams<{
+    draftId?: string;
     src?: string;
     thumbnail?: string;
     kind?: 'video' | 'photo';
@@ -187,8 +188,110 @@ export default function PostCreateScreen() {
 
   // Location State
   const [location, setLocation] = useState<string | null>(null);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(['Fun']);
+
+  const toggleCategory = (cat: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setSelectedCategories((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : prev.length < 3 ? [...prev, cat] : prev
+    );
+  };
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [locationSearchQuery, setLocationSearchQuery] = useState('');
+  const [locationResults, setLocationResults] = useState<string[]>([]);
+  const [loadingLocations, setLoadingLocations] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+
+  // Load saved draft fields if reopening an existing draft
+  useEffect(() => {
+    if (!params.draftId) return;
+    let active = true;
+    getDraftById(params.draftId).then((draft) => {
+      if (!active || !draft) return;
+      setCaption(draft.caption || '');
+      setLocation(draft.location || null);
+      if (Array.isArray(draft.categories) && draft.categories.length > 0) {
+        setSelectedCategories(draft.categories);
+      }
+      if (Array.isArray(draft.taggedPeople)) {
+        setTaggedPeople(draft.taggedPeople);
+      }
+      if (draft.permissions) {
+        setPermissions((prev) => ({ ...prev, ...draft.permissions }));
+      }
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [params.draftId]);
+
+  // Live worldwide location search via OpenStreetMap Nominatim (free, no API key required)
+  useEffect(() => {
+    if (!locationModalOpen) return;
+    const q = locationSearchQuery.trim();
+    if (q.length < 2) {
+      setLocationResults([]);
+      setLoadingLocations(false);
+      return;
+    }
+
+    let active = true;
+    setLoadingLocations(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=8&addressdetails=1`,
+          {
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': 'LaughHausApp/1.0 (https://www.laughhaus.me)',
+            },
+          }
+        );
+        if (!res.ok) throw new Error('Location search failed');
+        const data = await res.json();
+        if (!active || !Array.isArray(data)) return;
+
+        const seen = new Set<string>();
+        const formatted: string[] = [];
+        for (const item of data) {
+          const addr = item.address || {};
+          const primary =
+            item.name ||
+            addr.city ||
+            addr.town ||
+            addr.village ||
+            addr.suburb ||
+            addr.county ||
+            '';
+          const region = addr.city && addr.city !== primary
+            ? addr.city
+            : addr.state || addr.region || '';
+          const country = addr.country || '';
+          const parts = [primary, region, country].filter(Boolean);
+          const label =
+            parts.length > 0
+              ? Array.from(new Set(parts)).join(', ')
+              : String(item.display_name || '').split(',').slice(0, 3).join(',').trim();
+
+          if (label && !seen.has(label.toLowerCase())) {
+            seen.add(label.toLowerCase());
+            formatted.push(label);
+          }
+        }
+        setLocationResults(formatted);
+      } catch {
+        if (active) setLocationResults([]);
+      } finally {
+        if (active) setLoadingLocations(false);
+      }
+    }, 350);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [locationModalOpen, locationSearchQuery]);
 
   // Fetch users when tag modal is open
   useEffect(() => {
@@ -263,8 +366,14 @@ export default function PostCreateScreen() {
       destination: target,
       location,
       mentions: taggedPeople,
+      categories: selectedCategories,
       permissions,
     });
+
+    // If publishing an existing draft, remove it from drafts
+    if (params.draftId) {
+      deleteDraft(params.draftId).catch(() => {});
+    }
 
     // Immediately return the user to the app feed and dismiss all creation stack screens
     try {
@@ -273,6 +382,53 @@ export default function PostCreateScreen() {
       }
     } catch {}
     router.replace('/(tabs)');
+  };
+
+  const handleSaveDraft = async () => {
+    if (savingDraft) return;
+    Keyboard.dismiss();
+    if (!media.src) {
+      toast('No media to save as draft');
+      return;
+    }
+    setSavingDraft(true);
+    try {
+      await saveDraft({
+        id: params.draftId,
+        src: media.src,
+        thumbnail: params.thumbnail,
+        kind: media.kind,
+        caption,
+        location,
+        categories: selectedCategories,
+        taggedPeople,
+        permissions,
+        edit: {
+          filter: params.filter || 'Original',
+          effect: params.effect || 'none',
+          trim: parsedTrim,
+          texts: parsedTexts,
+          adjustments: parsedAdjust,
+          aspectRatio: params.aspectRatio,
+          soundId: params.soundId,
+          soundTitle: params.soundTitle,
+          soundAuthor: params.soundAuthor,
+        },
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast('Saved to drafts');
+      try {
+        if (router.canDismiss()) {
+          router.dismissAll();
+        }
+      } catch {}
+      router.replace('/(tabs)');
+    } catch (err) {
+      console.warn('Save draft failed:', err);
+      toast('Could not save draft');
+    } finally {
+      setSavingDraft(false);
+    }
   };
 
   const togglePermission = (key: string) => {
@@ -423,6 +579,46 @@ export default function PostCreateScreen() {
               </View>
             )}
 
+            {/* #25: Category Selection Chips */}
+            <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.ink, marginBottom: 8 }}>
+                Categories (up to 3)
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingRight: 16 }}
+              >
+                {discoverCategories
+                  .filter((c) => c !== 'Trending')
+                  .map((cat) => {
+                    const active = selectedCategories.includes(cat);
+                    return (
+                      <Pressable
+                        key={cat}
+                        onPress={() => toggleCategory(cat)}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: 18,
+                          backgroundColor: active ? colors.brand : colors.surface2,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: active ? '#ffffff' : colors.ink,
+                          }}
+                        >
+                          {cat}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+              </ScrollView>
+            </View>
+
             {/* Meta Row Settings */}
             <View style={styles.settingsSection}>
               <Pressable
@@ -506,16 +702,17 @@ export default function PostCreateScreen() {
             {/* Action Buttons */}
             <View style={styles.actionButtonsRow}>
               <Pressable
-                onPress={() => {
-                  toast('Saved to drafts');
-                  router.push('/studio' as any);
-                }}
+                disabled={savingDraft || !media.src}
+                onPress={handleSaveDraft}
                 style={[
                   styles.draftBtn,
                   { backgroundColor: colors.surface },
+                  (savingDraft || !media.src) && { opacity: 0.6 },
                 ]}
               >
-                <Text style={[styles.draftBtnText, { color: colors.ink }]}>Save Draft</Text>
+                <Text style={[styles.draftBtnText, { color: colors.ink }]}>
+                  {savingDraft ? 'Saving...' : 'Save Draft'}
+                </Text>
               </Pressable>
 
               <Pressable
@@ -705,7 +902,16 @@ export default function PostCreateScreen() {
           </View>
 
           <ScrollView style={styles.sheetList} keyboardShouldPersistTaps="handled">
+            {loadingLocations && (
+              <View style={{ paddingVertical: 16, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={colors.brand} />
+              </View>
+            )}
+
             {locationSearchQuery.trim().length > 0 &&
+              !locationResults.some(
+                (loc) => loc.toLowerCase() === locationSearchQuery.trim().toLowerCase()
+              ) &&
               !popularLocations.some(
                 (loc) => loc.toLowerCase() === locationSearchQuery.trim().toLowerCase()
               ) && (
@@ -726,37 +932,39 @@ export default function PostCreateScreen() {
                 </Pressable>
               )}
 
-            {popularLocations
-              .filter((loc) =>
-                loc.toLowerCase().includes(locationSearchQuery.trim().toLowerCase())
-              )
-              .map((loc) => {
-                const isSelected = location === loc;
-                return (
-                  <Pressable
-                    key={loc}
-                    onPress={() => {
-                      setLocation(isSelected ? null : loc);
-                      setLocationSearchQuery('');
-                      setLocationModalOpen(false);
-                    }}
-                    style={[styles.sheetLocationRow, { borderBottomColor: colors.line }]}
-                  >
-                    <View style={styles.sheetLocationLeft}>
-                      <MapPin size={18} color={isSelected ? colors.brand : colors.muted} />
-                      <Text
-                        style={[
-                          styles.sheetLocationText,
-                          { color: isSelected ? colors.brand : colors.ink },
-                        ]}
-                      >
-                        {loc}
-                      </Text>
-                    </View>
-                    {isSelected && <Check size={16} color={colors.brand} />}
-                  </Pressable>
-                );
-              })}
+            {(locationSearchQuery.trim().length >= 2 && locationResults.length > 0
+              ? locationResults
+              : popularLocations.filter((loc) =>
+                  loc.toLowerCase().includes(locationSearchQuery.trim().toLowerCase())
+                )
+            ).map((loc) => {
+              const isSelected = location === loc;
+              return (
+                <Pressable
+                  key={loc}
+                  onPress={() => {
+                    setLocation(isSelected ? null : loc);
+                    setLocationSearchQuery('');
+                    setLocationModalOpen(false);
+                  }}
+                  style={[styles.sheetLocationRow, { borderBottomColor: colors.line }]}
+                >
+                  <View style={styles.sheetLocationLeft}>
+                    <MapPin size={18} color={isSelected ? colors.brand : colors.muted} />
+                    <Text
+                      style={[
+                        styles.sheetLocationText,
+                        { color: isSelected ? colors.brand : colors.ink },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {loc}
+                    </Text>
+                  </View>
+                  {isSelected && <Check size={16} color={colors.brand} />}
+                </Pressable>
+              );
+            })}
           </ScrollView>
 
           {location && (

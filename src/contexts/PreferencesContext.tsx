@@ -8,8 +8,36 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LangCode, languageForCountry, translations } from '../data/i18n';
+import { LangCode, languages, languageForCountry, translations } from '../data/i18n';
+
+const SUPPORTED_LANGS = new Set<LangCode>(languages.map((l) => l.code));
+
+// #4: Synchronously detect device system language (e.g. German 'de_DE' -> 'de') on first launch
+function detectSystemLanguage(): LangCode | null {
+  try {
+    let rawLocale: string | undefined;
+    if (Platform.OS === 'ios') {
+      const settings = NativeModules.SettingsManager?.settings;
+      rawLocale =
+        settings?.AppleLocale ||
+        (Array.isArray(settings?.AppleLanguages) ? settings.AppleLanguages[0] : undefined);
+    } else if (Platform.OS === 'android') {
+      rawLocale = NativeModules.I18nManager?.localeIdentifier;
+    }
+    if (!rawLocale && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+      rawLocale = Intl.DateTimeFormat().resolvedOptions().locale;
+    }
+    if (rawLocale && typeof rawLocale === 'string') {
+      const prefix = rawLocale.toLowerCase().split(/[-_]/)[0] as LangCode;
+      if (SUPPORTED_LANGS.has(prefix)) {
+        return prefix;
+      }
+    }
+  } catch {}
+  return null;
+}
 
 export const notificationKeys = [
   'Likes',
@@ -46,8 +74,10 @@ export interface Preferences {
   dataSaver: boolean;
 }
 
+const detectedSystemLang = detectSystemLanguage();
+
 const defaults: Preferences = {
-  language: 'en',
+  language: detectedSystemLang ?? 'en',
   autoLanguage: true,
   detectedCountry: null,
   detectedCountryCode: null,
@@ -173,18 +203,39 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const runDetection = useCallback(async () => {
+    // #4: Prefer device system language first, but still detect IP country for Signup CountryPicker
+    const sysLang = detectSystemLanguage();
+    if (sysLang) {
+      setPrefs((p) => {
+        if (!p.autoLanguage || p.language === sysLang) return p;
+        const next = { ...p, language: sysLang };
+        AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+    }
+
     setDetecting(true);
     const country = await detectCountry();
     setDetecting(false);
     if (!country) return;
-    const language = languageForCountry(country.code);
+    const ipLanguage = languageForCountry(country.code);
     const code = country.code.toUpperCase();
     setPrefs((p) => {
-      if (!p.autoLanguage) return { ...p, detectedCountry: country.name, detectedCountryCode: code };
-      if (p.language !== language) {
-        setTimeout(() => setAutoChange({ language, country: country.name }), 0);
+      const targetLang = sysLang ?? ipLanguage;
+      if (!p.autoLanguage) {
+        const next = { ...p, detectedCountry: country.name, detectedCountryCode: code };
+        AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+        return next;
       }
-      const next = { ...p, detectedCountry: country.name, detectedCountryCode: code, language };
+      if (!sysLang && p.language !== targetLang) {
+        setTimeout(() => setAutoChange({ language: targetLang, country: country.name }), 0);
+      }
+      const next = {
+        ...p,
+        detectedCountry: country.name,
+        detectedCountryCode: code,
+        language: targetLang,
+      };
       AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
       return next;
     });

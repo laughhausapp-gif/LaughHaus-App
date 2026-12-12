@@ -67,19 +67,22 @@ export default function VideoDetailScreen() {
           const userVideosData = await api.getUserVideos(effectiveUserId).catch(() => []);
           if (Array.isArray(userVideosData) && userVideosData.length > 0 && isMounted) {
             const formattedList = userVideosData.map(formatBackendVideo);
-            // Ensure target video is in list and find its index
-            let targetIdx = formattedList.findIndex((v) => v.id === id);
-            if (targetIdx === -1 && currentTarget) {
-              formattedList.unshift(currentTarget);
-              targetIdx = 0;
+            // #13: Always anchor the tapped video at index 0 followed by the creator's other videos
+            // so tapping any profile video ALWAYS opens the exact clip selected (never racing scrollToIndex)
+            const targetIdx = formattedList.findIndex((v) => v.id === id);
+            let orderedList: Video[];
+            if (targetIdx >= 0) {
+              orderedList = [
+                ...formattedList.slice(targetIdx),
+                ...formattedList.slice(0, targetIdx),
+              ];
+            } else if (currentTarget) {
+              orderedList = [currentTarget, ...formattedList];
+            } else {
+              orderedList = formattedList;
             }
-            setVideosList(formattedList);
-            setActiveIndex(targetIdx >= 0 ? targetIdx : 0);
-            setTimeout(() => {
-              if (targetIdx > 0) {
-                flatListRef.current?.scrollToIndex({ index: targetIdx, animated: false });
-              }
-            }, 80);
+            setVideosList(orderedList);
+            setActiveIndex(0);
           } else if (currentTarget && isMounted) {
             setVideosList([currentTarget]);
           }
@@ -133,6 +136,7 @@ export default function VideoDetailScreen() {
           data={videosList}
           keyExtractor={(item) => item.id}
           pagingEnabled
+          disableIntervalMomentum={true}
           showsVerticalScrollIndicator={false}
           snapToInterval={screenHeight}
           snapToAlignment="start"

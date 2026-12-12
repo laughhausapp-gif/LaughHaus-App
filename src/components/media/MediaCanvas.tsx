@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleProp,
   ViewStyle,
+  PanResponder,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -202,6 +203,7 @@ export function MediaCanvas({
   onThumbnailGenerated,
   selectedText,
   onSelectText,
+  onMoveText,
   textScale = 1,
 }: MediaCanvasProps) {
   const isMirror = edit.effect === 'mirror';
@@ -368,28 +370,75 @@ export function MediaCanvas({
           </View>
         ))}
 
-      {/* Text Layers */}
-      {edit.texts.map((layer) => {
-        const isSelected = selectedText === layer.id;
-        return (
-          <Pressable
-            key={layer.id}
-            onPress={() => editable && onSelectText?.(layer.id)}
-            style={[
-              styles.textWrapper,
-              {
-                transform: [
-                  { translateX: layer.x * textScale },
-                  { translateY: layer.y * textScale },
-                ],
-              },
-              isSelected && styles.selectedTextBorder,
-            ]}
-          >
-            <RenderTextLayer layer={layer} scale={textScale} />
-          </Pressable>
-        );
-      })}
+      {/* Text Layers (#5: Draggable when editable) */}
+      {edit.texts.map((layer) => (
+        <DraggableTextLayer
+          key={layer.id}
+          layer={layer}
+          scale={textScale}
+          editable={Boolean(editable)}
+          isSelected={selectedText === layer.id}
+          onSelect={() => editable && onSelectText?.(layer.id)}
+          onMove={(nx, ny) => onMoveText?.(layer.id, nx, ny)}
+        />
+      ))}
+    </View>
+  );
+}
+
+function DraggableTextLayer({
+  layer,
+  scale,
+  editable,
+  isSelected,
+  onSelect,
+  onMove,
+}: {
+  layer: TextLayer;
+  scale: number;
+  editable: boolean;
+  isSelected: boolean;
+  onSelect: () => void;
+  onMove: (x: number, y: number) => void;
+}) {
+  const startPosRef = useRef({ x: layer.x, y: layer.y });
+  const latestPosRef = useRef({ x: layer.x, y: layer.y });
+  latestPosRef.current = { x: layer.x, y: layer.y };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => editable,
+      onMoveShouldSetPanResponder: (_, gs) =>
+        editable && (Math.abs(gs.dx) > 2 || Math.abs(gs.dy) > 2),
+      onPanResponderGrant: () => {
+        onSelect();
+        startPosRef.current = { ...latestPosRef.current };
+      },
+      onPanResponderMove: (_, gs) => {
+        const nextX = Math.max(-160, Math.min(160, startPosRef.current.x + gs.dx / (scale || 1)));
+        const nextY = Math.max(-260, Math.min(260, startPosRef.current.y + gs.dy / (scale || 1)));
+        onMove(nextX, nextY);
+      },
+    })
+  ).current;
+
+  return (
+    <View
+      {...(editable ? panResponder.panHandlers : {})}
+      style={[
+        styles.textWrapper,
+        {
+          transform: [
+            { translateX: layer.x * scale },
+            { translateY: layer.y * scale },
+          ],
+        },
+        isSelected && styles.selectedTextBorder,
+      ]}
+    >
+      <Pressable onPress={onSelect}>
+        <RenderTextLayer layer={layer} scale={scale} />
+      </Pressable>
     </View>
   );
 }

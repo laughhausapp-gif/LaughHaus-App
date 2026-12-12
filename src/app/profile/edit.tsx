@@ -69,12 +69,24 @@ export default function EditProfileScreen() {
     setSaving(true);
 
     try {
+      // Permanently upload local avatar image to backend Media table before saving profile
+      let finalAvatar = avatarUri ?? user.avatar;
+      if (
+        finalAvatar &&
+        (finalAvatar.startsWith('file://') || finalAvatar.startsWith('content://'))
+      ) {
+        const uploaded = await api.uploadAvatar(finalAvatar);
+        if (uploaded?.avatar) {
+          finalAvatar = uploaded.avatar;
+        }
+      }
+
       const updated = await api.updateProfile({
         name: name.trim() || user.name,
         username: cleanUsername,
         bio: bio.trim(),
         website: website.trim(),
-        avatar: avatarUri ?? user.avatar,
+        avatar: finalAvatar,
       });
 
       // Update state in AppContext and persistent storage

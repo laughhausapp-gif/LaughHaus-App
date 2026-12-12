@@ -311,14 +311,79 @@ export default function ChatScreen() {
                       </Text>
                     ) : null}
 
-                    {/* Image Message */}
-                    {item.imageUrl ? (
-                      <Image
-                        source={{ uri: item.imageUrl }}
-                        style={styles.msgImage}
-                        contentFit="cover"
-                      />
-                    ) : null}
+                    {/* Image or Shared Playable Video Card */}
+                    {item.imageUrl ? (() => {
+                      const hashMatch = item.imageUrl.match(/#lh_video_id=([^&\s]+)/);
+                      const textLinkMatch = item.text?.match(/laughhaus\.me\/video\/([a-zA-Z0-9_-]+)/);
+                      const sharedVideoId = hashMatch?.[1] || textLinkMatch?.[1] || null;
+                      const cleanImageUri = item.imageUrl.split('#lh_video_id=')[0];
+
+                      if (sharedVideoId) {
+                        return (
+                          <Pressable
+                            onPress={() => {
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                              router.push(`/video/${sharedVideoId}` as any);
+                            }}
+                            style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', marginTop: 6 }}
+                          >
+                            <Image
+                              source={{ uri: cleanImageUri }}
+                              style={styles.msgImage}
+                              contentFit="cover"
+                            />
+                            <View
+                              style={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: 'rgba(0,0,0,0.28)',
+                              }}
+                            >
+                              <View
+                                style={{
+                                  width: 48,
+                                  height: 48,
+                                  borderRadius: 24,
+                                  backgroundColor: 'rgba(0,0,0,0.65)',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  borderWidth: 1.5,
+                                  borderColor: 'rgba(255,255,255,0.85)',
+                                }}
+                              >
+                                <Play size={22} color="#ffffff" fill="#ffffff" />
+                              </View>
+                              <View
+                                style={{
+                                  marginTop: 8,
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 4,
+                                  borderRadius: 999,
+                                  backgroundColor: 'rgba(0,0,0,0.6)',
+                                }}
+                              >
+                                <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: '700' }}>
+                                  Tap to watch
+                                </Text>
+                              </View>
+                            </View>
+                          </Pressable>
+                        );
+                      }
+
+                      return (
+                        <Image
+                          source={{ uri: cleanImageUri }}
+                          style={styles.msgImage}
+                          contentFit="cover"
+                        />
+                      );
+                    })() : null}
 
                     {/* Voice Message */}
                     {item.audioUrl ? (

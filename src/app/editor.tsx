@@ -76,6 +76,7 @@ const tools: { icon: any; label: Tool }[] = [
 const mediaPanels: Tool[] = ['Filters', 'Effects', 'Text', 'Adjust'];
 
 const ratios = [
+  { label: 'Original', value: undefined },
   { label: '9:16', value: 9 / 16 },
   { label: '4:5', value: 4 / 5 },
   { label: '1:1', value: 1 },
@@ -129,7 +130,7 @@ export default function EditorScreen() {
   });
   const [selected, setSelected] = useState(0);
   const [trim, setTrim] = useState<Record<string, [number, number]>>({});
-  const [ratio, setRatio] = useState('9:16');
+  const [ratio, setRatio] = useState('Original');
   const [rotation, setRotation] = useState(0);
   const [speed, setSpeed] = useState('1x');
   const [voice, setVoice] = useState<'idle' | 'recording' | 'done'>('idle');
@@ -344,6 +345,7 @@ export default function EditorScreen() {
               src={clip.src}
               kind={params.kind || (clip.src && /\.(jpe?g|png|webp)(\?|$)/i.test(clip.src) ? 'photo' : 'video')}
               edit={api.edit}
+              fit={ratio === 'Original' ? 'contain' : 'cover'}
               style={styles.canvas}
               editable={tool === 'Text'}
               trim={trim[clip.id]}

@@ -173,7 +173,7 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
         {/* Content Permissions */}
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>CONTENT PERMISSIONS</Text>
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          <View style={[styles.row, { borderBottomColor: colors.line }]}>
+          <View style={styles.row}>
             <View style={{ flex: 1, paddingRight: 12 }}>
               <Text style={[styles.rowLabel, { color: colors.ink }]}>Allow video downloads</Text>
               <Text style={[styles.rowDesc, { color: colors.muted }]}>
@@ -183,36 +183,6 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
             <Switch
               value={prefs.allowDownloads}
               onValueChange={(val) => handleToggle('allowDownloads', val)}
-              trackColor={{ false: colors.line, true: colors.brand }}
-              thumbColor="#ffffff"
-            />
-          </View>
-
-          <View style={[styles.row, { borderBottomColor: colors.line }]}>
-            <View style={{ flex: 1, paddingRight: 12 }}>
-              <Text style={[styles.rowLabel, { color: colors.ink }]}>Allow Duet</Text>
-              <Text style={[styles.rowDesc, { color: colors.muted }]}>
-                Allow other creators to post duets side-by-side with your video.
-              </Text>
-            </View>
-            <Switch
-              value={prefs.allowDuet}
-              onValueChange={(val) => handleToggle('allowDuet', val)}
-              trackColor={{ false: colors.line, true: colors.brand }}
-              thumbColor="#ffffff"
-            />
-          </View>
-
-          <View style={styles.row}>
-            <View style={{ flex: 1, paddingRight: 12 }}>
-              <Text style={[styles.rowLabel, { color: colors.ink }]}>Allow Stitch</Text>
-              <Text style={[styles.rowDesc, { color: colors.muted }]}>
-                Allow other creators to clip and use parts of your video in theirs.
-              </Text>
-            </View>
-            <Switch
-              value={prefs.allowStitch}
-              onValueChange={(val) => handleToggle('allowStitch', val)}
               trackColor={{ false: colors.line, true: colors.brand }}
               thumbColor="#ffffff"
             />

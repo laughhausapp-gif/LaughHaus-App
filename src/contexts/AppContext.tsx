@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import { Activity, ActivityType, User } from '../types';
 import { currentUser as seedUser } from '../data/users';
 import { activity as seedActivity } from '../data/inbox';
@@ -22,11 +23,16 @@ type NewNotification = Omit<Activity, 'id' | 'time' | 'unread'>;
 export function formatBackendUser(u: any): User {
   if (!u) return seedUser;
   const cleanUsername = u.username ? u.username.replace(/^@+/, '') : 'user';
+  const rawAvatar = typeof u.avatar === 'string' ? u.avatar : '';
+  const safeAvatar =
+    rawAvatar && !rawAvatar.startsWith('file://') && !rawAvatar.startsWith('content://')
+      ? api.resolveMediaUrl(rawAvatar)
+      : `https://api.dicebear.com/7.x/avataaars/png?seed=${encodeURIComponent(cleanUsername)}`;
   return {
     id: u.id || seedUser.id,
     name: u.name || cleanUsername,
     username: cleanUsername,
-    avatar: u.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+    avatar: safeAvatar,
     verified: Boolean(u.verified),
     followers: u.followersCount != null && u.followersCount !== undefined
       ? (u.followersCount >= 1000 ? `${(u.followersCount / 1000).toFixed(1)}K` : String(u.followersCount))
@@ -104,6 +110,7 @@ export function AppProvider({
   const [authPromptVisible, setAuthPromptVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<Activity[]>(seedActivity);
+  const [remoteUnreadCount, setRemoteUnreadCount] = useState<number>(0);
   const timer = useRef<any>(null);
   const pendingAction = useRef<(() => void) | null>(null);
   const prefsRef = useRef(prefs);
@@ -130,13 +137,12 @@ export function AppProvider({
           }
           await AsyncStorage.setItem(AUTH_STORAGE_KEY, 'true').catch(() => {});
 
-          // Background revalidation with backend to sync fresh profile data
-          api.getMe()
+          // #24: Background token refresh & profile sync so active users stay signed in
+          api.refreshSession()
             .then((res) => {
               if (mounted && res?.user) {
                 const formatted = formatBackendUser(res.user);
                 setUser(formatted);
-                api.setStoredUser(res.user).catch(() => {});
               }
             })
             .catch((err: any) => {
@@ -259,13 +265,54 @@ export function AppProvider({
     setNotifications((list) => list.map((n) => (n.id === id ? { ...n, unread: false } : n)));
   }, []);
 
+  // #14: Poll live unread notifications & direct messages for the Inbox tab badge
+  const refreshUnreadCounts = useCallback(async () => {
+    if (!signedIn || !user?.id || user.id === 'guest') {
+      setRemoteUnreadCount(0);
+      return;
+    }
+    try {
+      const [notifs, convos] = await Promise.all([
+        api.getNotifications().catch(() => []),
+        api.getConversations().catch(() => []),
+      ]);
+      const unreadNotifs = Array.isArray(notifs)
+        ? notifs.filter((n: any) => !n.read).length
+        : 0;
+      const unreadMsgs = Array.isArray(convos)
+        ? convos.reduce((sum: number, c: any) => sum + (Number(c.unreadCount) || 0), 0)
+        : 0;
+      setRemoteUnreadCount(unreadNotifs + unreadMsgs);
+    } catch {}
+  }, [signedIn, user]);
+
+  useEffect(() => {
+    refreshUnreadCounts();
+    if (!signedIn) return;
+    const poll = setInterval(refreshUnreadCounts, 25000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        refreshUnreadCounts();
+        api.refreshSession().catch(() => {});
+      }
+    });
+    return () => {
+      clearInterval(poll);
+      sub.remove();
+    };
+  }, [signedIn, refreshUnreadCounts]);
+
   const markAllRead = useCallback(() => {
     setNotifications((list) => list.map((n) => ({ ...n, unread: false })));
-  }, []);
+    setRemoteUnreadCount(0);
+    if (signedIn) {
+      api.markNotificationsRead().catch(() => {});
+    }
+  }, [signedIn]);
 
   const unreadCount = useMemo(
-    () => notifications.filter((n) => n.unread).length,
-    [notifications]
+    () => Math.max(remoteUnreadCount, notifications.filter((n) => n.unread).length),
+    [remoteUnreadCount, notifications]
   );
 
   const value = useMemo(

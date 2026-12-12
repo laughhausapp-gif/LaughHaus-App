@@ -24,6 +24,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
+import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api/client';
@@ -253,31 +254,20 @@ export default function LoginScreen() {
               </Pressable>
             </View>
 
-            {/* Divider: -- or continue with -- */}
-            <View style={styles.dividerRow}>
-              <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-              <Text style={[styles.dividerText, { color: colors.muted }]}>or continue with</Text>
-              <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-            </View>
+            {/* Divider & Android Google Sign-In */}
+            {Platform.OS === 'android' && (
+              <>
+                <View style={styles.dividerRow}>
+                  <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
+                  <Text style={[styles.dividerText, { color: colors.muted }]}>or continue with</Text>
+                  <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
+                </View>
 
-            {/* Social Buttons */}
-            <View style={styles.socialRow}>
-              <Pressable
-                onPress={() => handleSocialAuth('Apple')}
-                style={[styles.socialBtn, { borderColor: colors.line, backgroundColor: colors.bg }]}
-              >
-                <Text style={[styles.appleIcon, { color: colors.ink }]}></Text>
-                <Text style={[styles.socialBtnText, { color: colors.ink }]}>Apple</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => handleSocialAuth('Google')}
-                style={[styles.socialBtn, { borderColor: colors.line, backgroundColor: colors.bg }]}
-              >
-                <Text style={styles.googleIconG}>G</Text>
-                <Text style={[styles.socialBtnText, { color: colors.ink }]}>Google</Text>
-              </Pressable>
-            </View>
+                <View style={{ marginBottom: 16 }}>
+                  <GoogleSignInButton label="Continue with Google" onError={setError} />
+                </View>
+              </>
+            )}
 
             {/* Footer: New to LaughHaus? Create account */}
             <View style={styles.footerRow}>

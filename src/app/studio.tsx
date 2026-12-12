@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,9 +6,11 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { Image } from 'expo-image';
+import { router, useFocusEffect } from 'expo-router';
 import {
   TrendingUp,
   Eye,
@@ -16,21 +18,81 @@ import {
   Heart,
   Video as VideoIcon,
   ChevronRight,
+  FileText,
+  Trash2,
+  Image as ImageIcon,
 } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api/client';
 import { SettingsHeader } from '../components/settings/SettingsHeader';
+import { getDrafts, deleteDraft, PostDraft } from '../data/drafts';
 
 export default function CreatorStudioScreen() {
   const { colors } = useTheme();
-  const { user: authUser } = useApp();
+  const { user: authUser, toast } = useApp();
 
   const [totalViews, setTotalViews] = useState<number>(0);
   const [totalLikes, setTotalLikes] = useState<number>(0);
   const [followers, setFollowers] = useState<number>(0);
   const [totalUploads, setTotalUploads] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [drafts, setDrafts] = useState<PostDraft[]>([]);
+
+  const loadDrafts = useCallback(() => {
+    getDrafts()
+      .then((list) => setDrafts(list))
+      .catch(() => {});
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadDrafts();
+    }, [loadDrafts])
+  );
+
+  const openDraft = (draft: PostDraft) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    router.push({
+      pathname: '/post',
+      params: {
+        draftId: draft.id,
+        src: draft.src,
+        thumbnail: draft.thumbnail || '',
+        kind: draft.kind,
+        filter: draft.edit?.filter || 'Original',
+        effect: draft.edit?.effect || 'none',
+        trim: draft.edit?.trim ? JSON.stringify(draft.edit.trim) : undefined,
+        texts: draft.edit?.texts ? JSON.stringify(draft.edit.texts) : undefined,
+        adjustments: draft.edit?.adjustments ? JSON.stringify(draft.edit.adjustments) : undefined,
+        aspectRatio: draft.edit?.aspectRatio,
+        soundId: draft.edit?.soundId,
+        soundTitle: draft.edit?.soundTitle,
+        soundAuthor: draft.edit?.soundAuthor,
+      },
+    } as any);
+  };
+
+  const confirmDeleteDraft = (draft: PostDraft) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Alert.alert(
+      'Delete draft?',
+      'This draft will be permanently removed from this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            await deleteDraft(draft.id);
+            setDrafts((prev) => prev.filter((d) => d.id !== draft.id));
+            toast('Draft deleted');
+          },
+        },
+      ]
+    );
+  };
 
   useEffect(() => {
     if (!authUser?.id || authUser.id === 'guest') {
@@ -83,6 +145,68 @@ export default function CreatorStudioScreen() {
       <SettingsHeader title="Creator Studio" onBack={() => router.back()} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+        {/* Saved Drafts Section */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.muted }]}>
+            Drafts ({drafts.length})
+          </Text>
+          {drafts.length === 0 ? (
+            <View style={[styles.emptyDraftCard, { backgroundColor: colors.surface }]}>
+              <FileText size={22} color={colors.muted} />
+              <Text style={[styles.emptyDraftText, { color: colors.muted }]}>
+                No saved drafts yet. Tap "Save Draft" when creating a post to continue later.
+              </Text>
+            </View>
+          ) : (
+            <View style={[styles.toolsCard, { backgroundColor: colors.surface }]}>
+              {drafts.map((draft, idx) => (
+                <Pressable
+                  key={draft.id}
+                  onPress={() => openDraft(draft)}
+                  style={[
+                    styles.draftRow,
+                    { borderBottomColor: colors.line },
+                    idx === drafts.length - 1 && { borderBottomWidth: 0 },
+                  ]}
+                >
+                  <View style={[styles.draftThumb, { backgroundColor: colors.surface2 }]}>
+                    {draft.thumbnail || (draft.kind === 'photo' && draft.src) ? (
+                      <Image
+                        source={{ uri: draft.thumbnail || draft.src }}
+                        style={styles.draftThumbImg}
+                        contentFit="cover"
+                      />
+                    ) : draft.kind === 'photo' ? (
+                      <ImageIcon size={20} color={colors.muted} />
+                    ) : (
+                      <VideoIcon size={20} color={colors.muted} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.toolTitle, { color: colors.ink }]} numberOfLines={1}>
+                      {draft.caption?.trim() || 'Untitled draft'}
+                    </Text>
+                    <Text style={[styles.toolDesc, { color: colors.muted }]}>
+                      {draft.kind === 'photo' ? 'Photo' : 'Video'} · Saved{' '}
+                      {new Date(draft.updatedAt).toLocaleDateString()}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      confirmDeleteDraft(draft);
+                    }}
+                    hitSlop={10}
+                    style={{ padding: 8 }}
+                  >
+                    <Trash2 size={18} color="#ef4444" />
+                  </Pressable>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+
         {/* Analytics Highlights Card */}
         <View style={styles.section}>
           <View style={[styles.statsCard, { backgroundColor: colors.surface }]}>
@@ -262,5 +386,37 @@ const styles = StyleSheet.create({
   toolDesc: {
     fontSize: 12,
     marginTop: 2,
+  },
+  emptyDraftCard: {
+    borderRadius: 16,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyDraftText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  draftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  draftThumb: {
+    width: 48,
+    height: 60,
+    borderRadius: 8,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  draftThumbImg: {
+    width: '100%',
+    height: '100%',
   },
 });

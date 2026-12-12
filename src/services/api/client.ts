@@ -310,8 +310,72 @@ export class ApiClient {
     return res;
   }
 
+  public async googleAuth(data: {
+    accessToken?: string;
+    idToken?: string;
+  }): Promise<AuthResponse & { isNewUser?: boolean }> {
+    const res = await this.request<AuthResponse & { isNewUser?: boolean }>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    if (res.token) {
+      await this.setAuthToken(res.token);
+      await this.setStoredUser(res.user);
+    }
+    return res;
+  }
+
   public async getMe(): Promise<{ user: any }> {
     return this.request<{ user: any }>('/auth/me');
+  }
+
+  public async refreshSession(): Promise<AuthResponse> {
+    const res = await this.request<AuthResponse>('/auth/refresh', {
+      method: 'POST',
+    });
+    if (res?.token) {
+      await this.setAuthToken(res.token);
+      if (res.user) {
+        await this.setStoredUser(res.user);
+      }
+    }
+    return res;
+  }
+
+  public async uploadAvatar(fileUri: string): Promise<{ success: boolean; avatar: string; user: any }> {
+    const token = await this.getAuthToken();
+    if (!token) {
+      throw new Error('You must be signed in to update your avatar.');
+    }
+
+    const uploadUri = await ensureReadableLocalFile(fileUri, 'jpg');
+    const uploadUrl = `${this.baseUrl}/users/avatar`;
+
+    const uploadResult = await FileSystem.uploadAsync(uploadUrl, uploadUri, {
+      httpMethod: 'POST',
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: 'file',
+      mimeType: 'image/jpeg',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (uploadResult.status >= 200 && uploadResult.status < 300) {
+      const parsed = JSON.parse(uploadResult.body);
+      if (parsed?.user) {
+        const current = await this.getStoredUser();
+        await this.setStoredUser({ ...(current || {}), ...parsed.user });
+      }
+      return parsed;
+    }
+
+    let msg = `Avatar upload failed (${uploadResult.status})`;
+    try {
+      const parsed = JSON.parse(uploadResult.body);
+      if (parsed?.message) msg = parsed.message;
+    } catch {}
+    throw new Error(msg);
   }
 
   public async deactivateAccount(): Promise<{ success: boolean; message: string }> {
@@ -327,16 +391,33 @@ export class ApiClient {
   }
 
   // --- Feed & Video Endpoints ---
-  public getFeed(tab: 'for_you' | 'following' = 'for_you', page = 1, limit = 10) {
+  public getFeed(
+    tab: 'for_you' | 'following' = 'for_you',
+    page = 1,
+    limit = 10,
+    options?: { category?: string; interests?: string[]; seed?: string },
+  ) {
+    const params: Record<string, string> = {
+      tab,
+      page: String(page),
+      limit: String(limit),
+    };
+    if (options?.category && options.category !== 'Trending' && options.category !== 'All') {
+      params.category = options.category;
+    }
+    if (options?.interests && options.interests.length > 0) {
+      params.interests = options.interests.join(',');
+    }
+    if (options?.seed) {
+      params.seed = options.seed;
+    }
     return this.request<{
       data: any[];
       page: number;
       limit: number;
       total: number;
       hasMore: boolean;
-    }>('/feed', {
-      params: { tab, page: String(page), limit: String(limit) },
-    });
+    }>('/feed', { params });
   }
 
   public getVideo(id: string) {
@@ -407,6 +488,23 @@ export class ApiClient {
     });
   }
 
+  public deleteComment(commentId: string) {
+    return this.request<{ deleted: boolean; commentId: string; commentsCount: number }>(
+      `/comments/${commentId}`,
+      { method: 'DELETE' },
+    );
+  }
+
+  public getVideoDownloadUrl(videoId: string) {
+    return this.request<{
+      status: 'ready' | 'inprogress' | 'error';
+      url?: string;
+      kind?: 'video' | 'photo';
+      percentComplete?: number;
+      message?: string;
+    }>(`/videos/${videoId}/download`);
+  }
+
   // --- Cloudflare Stream Direct Upload & Publish ---
   public resolveMediaUrl(url?: string): string {
     if (!url) return '';
@@ -422,9 +520,11 @@ export class ApiClient {
     extraData?: {
       caption?: string;
       tags?: string[];
+      categories?: string[];
       mentions?: string[];
       destination?: string;
       mediaEdit?: any;
+      duration?: number;
       allowComments?: boolean;
       allowDuet?: boolean;
       allowStitch?: boolean;
@@ -444,9 +544,11 @@ export class ApiClient {
     };
     if (extraData?.caption) parameters.caption = extraData.caption;
     if (extraData?.tags) parameters.tags = JSON.stringify(extraData.tags);
+    if (extraData?.categories) parameters.categories = JSON.stringify(extraData.categories);
     if (extraData?.mentions) parameters.mentions = JSON.stringify(extraData.mentions);
     if (extraData?.destination) parameters.destination = extraData.destination;
     if (extraData?.mediaEdit) parameters.mediaEdit = JSON.stringify(extraData.mediaEdit);
+    if (extraData?.duration !== undefined) parameters.duration = String(extraData.duration);
     if (extraData?.allowComments !== undefined) parameters.allowComments = String(extraData.allowComments);
     if (extraData?.allowDuet !== undefined) parameters.allowDuet = String(extraData.allowDuet);
     if (extraData?.allowStitch !== undefined) parameters.allowStitch = String(extraData.allowStitch);
@@ -744,6 +846,7 @@ export class ApiClient {
       soundAuthor?: string;
       soundId?: string;
       tags?: string[];
+      categories?: string[];
       mentions?: string[];
       mediaEdit?: any;
       destination?: 'feed' | 'story' | 'both';

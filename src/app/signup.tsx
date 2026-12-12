@@ -29,6 +29,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
+import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -57,8 +58,7 @@ export default function SignUpScreen() {
 
   const detected =
     findCountry(prefs.detectedCountryCode) ??
-    findCountry(prefs.detectedCountry) ??
-    findCountry('RW'); // Default to Rwanda as seen in prototype
+    findCountry(prefs.detectedCountry);
 
   const [country, setCountry] = useState<Country | undefined>(detected);
   const [countryTouched, setCountryTouched] = useState(false);
@@ -681,31 +681,20 @@ export default function SignUpScreen() {
                 </Pressable>
               </View>
 
-              {/* Divider: or continue with */}
-              <View style={styles.dividerRow}>
-                <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-                <Text style={[styles.dividerText, { color: colors.muted }]}>or continue with</Text>
-                <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-              </View>
+              {/* Divider & Android Google Sign-Up */}
+              {Platform.OS === 'android' && (
+                <>
+                  <View style={styles.dividerRow}>
+                    <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
+                    <Text style={[styles.dividerText, { color: colors.muted }]}>or continue with</Text>
+                    <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
+                  </View>
 
-              {/* Social Buttons */}
-              <View style={styles.socialRow}>
-                <Pressable
-                  onPress={() => handleSocialAuth('Apple')}
-                  style={[styles.socialBtn, { borderColor: colors.line, backgroundColor: colors.bg }]}
-                >
-                  <Text style={[styles.appleIcon, { color: colors.ink }]}></Text>
-                  <Text style={[styles.socialBtnText, { color: colors.ink }]}>Apple</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => handleSocialAuth('Google')}
-                  style={[styles.socialBtn, { borderColor: colors.line, backgroundColor: colors.bg }]}
-                >
-                  <Text style={styles.googleIconG}>G</Text>
-                  <Text style={[styles.socialBtnText, { color: colors.ink }]}>Google</Text>
-                </Pressable>
-              </View>
+                  <View style={{ marginBottom: 16 }}>
+                    <GoogleSignInButton label="Sign up with Google" onError={setError} />
+                  </View>
+                </>
+              )}
 
               {/* Already have an account? Sign in */}
               <View style={styles.footerRow}>

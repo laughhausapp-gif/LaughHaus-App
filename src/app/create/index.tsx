@@ -167,29 +167,6 @@ export default function CreateIndexScreen() {
             </Text>
           </View>
         </Pressable>
-
-        {/* Meme Option */}
-        <Pressable
-          onPress={() => navigateTo('/create/meme')}
-          style={({ pressed }) => [
-            styles.optionCard,
-            styles.secondaryCard,
-            { backgroundColor: colors.surface, borderColor: colors.line },
-            pressed && { backgroundColor: colors.surface2 },
-          ]}
-        >
-          <View style={[styles.secondaryIconBox, { backgroundColor: colors.surface2 }]}>
-            <Type size={20} color={colors.ink} strokeWidth={2} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.secondaryTitle, { color: colors.ink }]}>
-              Meme
-            </Text>
-            <Text style={[styles.secondaryBody, { color: colors.muted }]}>
-              Start from a template or your own image.
-            </Text>
-          </View>
-        </Pressable>
       </View>
 
       {/* Footer link to drafts/content */}

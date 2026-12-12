@@ -7,7 +7,11 @@ import React, {
   ReactNode,
 } from 'react';
 import * as Haptics from 'expo-haptics';
+import * as FileSystem from 'expo-file-system/legacy';
 import { api, ensureReadableLocalFile } from '../services/api/client';
+
+const MAX_VIDEO_DURATION_SECONDS = 600; // 10 minutes cap (#22)
+const MAX_VIDEO_FILE_BYTES = 500 * 1024 * 1024; // 500 MB cap (#22)
 
 export type Destination = 'feed' | 'story' | 'both';
 
@@ -22,6 +26,7 @@ export interface ActiveUploadTask {
   destination: Destination;
   location?: string | null;
   mentions?: string[];
+  categories?: string[];
   permissions: Record<string, boolean>;
   progress: number;
   status: 'uploading' | 'processing' | 'completed' | 'failed';
@@ -40,6 +45,7 @@ interface UploadContextValue {
     destination: Destination;
     location?: string | null;
     mentions?: string[];
+    categories?: string[];
     permissions: Record<string, boolean>;
   }) => string;
   retryUpload: (id?: string) => Promise<void>;
@@ -95,6 +101,22 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         task.media.kind === 'photo' ? 'jpg' : 'mp4'
       );
 
+      // #22: Pre-upload validation (10-minute duration cap & 500 MB file size cap)
+      if (task.media.kind === 'video') {
+        const dur = Number(task.media.edit?.duration || 0);
+        if (dur > MAX_VIDEO_DURATION_SECONDS) {
+          throw new Error('Video exceeds the 10-minute maximum duration limit. Please trim it and retry.');
+        }
+        try {
+          const info = await FileSystem.getInfoAsync(safeMediaSrc);
+          if (info.exists && 'size' in info && typeof info.size === 'number' && info.size > MAX_VIDEO_FILE_BYTES) {
+            throw new Error('Video file is larger than the 500 MB upload limit. Please choose a smaller clip.');
+          }
+        } catch (sizeErr: any) {
+          if (sizeErr?.message?.includes('500 MB')) throw sizeErr;
+        }
+      }
+
       if (task.media.kind === 'video') {
         updateTask(task.id, {
           progress: 20,
@@ -129,8 +151,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             caption: task.caption,
             destination: task.destination,
             tags,
+            categories: task.categories,
             mentions: combinedMentions,
             mediaEdit: combinedMediaEdit,
+            duration: task.media.edit?.duration,
             allowComments: task.permissions['Allow comments'],
             allowDuet: task.permissions['Allow Duet'],
             allowStitch: task.permissions['Allow Stitch'],
@@ -152,6 +176,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             caption: task.caption,
             destination: task.destination,
             tags,
+            categories: task.categories,
             mentions: combinedMentions,
             mediaEdit: combinedMediaEdit,
             soundTitle: task.media.edit?.soundTitle,
@@ -205,6 +230,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           caption: task.caption,
           destination: task.destination,
           tags,
+          categories: task.categories,
           mentions: combinedMentions,
           mediaEdit: combinedMediaEdit,
           allowComments: task.permissions['Allow comments'],
@@ -239,6 +265,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         statusText: 'Upload failed',
         error: err?.message || 'Upload failed. Tap to retry.',
       });
+
+      // #22: Auto-dismiss transient error banner after 7 seconds so it never blocks the UI forever
+      setTimeout(() => {
+        dismissTask(task.id);
+      }, 7000);
     }
   }, [updateTask, dismissTask]);
 
@@ -249,6 +280,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       destination: Destination;
       location?: string | null;
       mentions?: string[];
+      categories?: string[];
       permissions: Record<string, boolean>;
     }): string => {
       const taskId = `upload_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -259,6 +291,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         destination: params.destination,
         location: params.location,
         mentions: params.mentions,
+        categories: params.categories,
         permissions: params.permissions,
         progress: 10,
         status: 'uploading',

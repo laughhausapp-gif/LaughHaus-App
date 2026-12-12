@@ -10,17 +10,22 @@ import {
   Animated,
   AppState,
   AppStateStatus,
+  Modal,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { Globe, Check } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { resolveAsset } from '../data/assets';
+import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
 import { TAGLINE } from '../data/brand';
+import { languages, languageName } from '../data/i18n';
 import { api } from '../services/api/client';
 import { useApp } from '../contexts/AppContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HAS_VISITED_KEY = 'laughhaus.has_visited';
@@ -30,7 +35,9 @@ const ONBOARDING_POSTER = require('../../assets/images/onboarding-poster.jpg');
 export default function SplashScreen() {
   const insets = useSafeAreaInsets();
   const { signedIn, isAuthReady } = useApp();
+  const { prefs, setLanguage } = usePreferences();
   const [checking, setChecking] = useState(true);
+  const [langModalOpen, setLangModalOpen] = useState(false);
   const posterOpacity = useRef(new Animated.Value(1)).current;
 
   const player = useVideoPlayer(ONBOARDING_VIDEO, (p) => {
@@ -143,10 +150,15 @@ export default function SplashScreen() {
     router.push('/login' as any);
   };
 
-  const handleGuest = () => {
+  const handleGuest = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     AsyncStorage.setItem(HAS_VISITED_KEY, 'true').catch(() => {});
-    router.replace('/(tabs)');
+    const doneOnboarding = await AsyncStorage.getItem('laughhaus.onboarding_interests_done').catch(() => null);
+    if (doneOnboarding === 'true') {
+      router.replace('/(tabs)');
+    } else {
+      router.replace('/onboarding-interests' as any);
+    }
   };
 
   if (checking) {
@@ -201,6 +213,34 @@ export default function SplashScreen() {
       <View style={styles.topCurvedShield} />
 
       <SafeAreaView style={[styles.safeArea, { paddingTop: topPadding }]} edges={['left', 'right', 'bottom']}>
+        {/* #4: Manual Language Selector Pill accessible from Welcome Screen */}
+        <Pressable
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            setLangModalOpen(true);
+          }}
+          style={{
+            position: 'absolute',
+            top: topPadding + 10,
+            right: 16,
+            zIndex: 20,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            backgroundColor: 'rgba(0,0,0,0.55)',
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.25)',
+            paddingHorizontal: 12,
+            paddingVertical: 7,
+            borderRadius: 20,
+          }}
+        >
+          <Globe size={15} color="#ffffff" />
+          <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>
+            {languageName(prefs.language)}
+          </Text>
+        </Pressable>
+
         <View style={styles.content}>
           {/* Logo & Welcome text */}
           <View style={styles.heroSection}>
@@ -230,6 +270,9 @@ export default function SplashScreen() {
               <Text style={styles.btnText}>Sign Up</Text>
             </Pressable>
 
+            {/* Android Google Sign-In */}
+            <GoogleSignInButton label="Continue with Google" />
+
             {/* Login */}
             <Pressable
               onPress={handleLogin}
@@ -256,6 +299,52 @@ export default function SplashScreen() {
           </View>
         </View>
       </SafeAreaView>
+
+      {/* Language Picker Modal (#4) */}
+      <Modal
+        visible={langModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLangModalOpen(false)}
+      >
+        <Pressable
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', padding: 24 }}
+          onPress={() => setLangModalOpen(false)}
+        >
+          <View style={{ backgroundColor: '#141418', borderRadius: 20, padding: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
+            <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800', marginBottom: 12 }}>
+              Select Language
+            </Text>
+            {languages.map((lang) => {
+              const active = prefs.language === lang.code;
+              return (
+                <Pressable
+                  key={lang.code}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    setLanguage(lang.code);
+                    setLangModalOpen(false);
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 11,
+                    paddingHorizontal: 10,
+                    borderRadius: 10,
+                    backgroundColor: active ? 'rgba(255,48,69,0.16)' : 'transparent',
+                  }}
+                >
+                  <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: active ? '700' : '500' }}>
+                    {lang.native} ({lang.name})
+                  </Text>
+                  {active && <Check size={16} color="#ff3045" />}
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
