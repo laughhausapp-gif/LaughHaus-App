@@ -17,6 +17,10 @@ import { NotificationKey, usePreferences } from './PreferencesContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { api } from '../services/api/client';
+import {
+  registerForPushNotificationsAsync,
+  subscribeToNotificationResponses,
+} from '../services/notifications';
 
 type NewNotification = Omit<Activity, 'id' | 'time' | 'unread'>;
 
@@ -289,6 +293,8 @@ export function AppProvider({
   useEffect(() => {
     refreshUnreadCounts();
     if (!signedIn) return;
+    registerForPushNotificationsAsync().catch(() => {});
+    const unsubscribePushTap = subscribeToNotificationResponses();
     const poll = setInterval(refreshUnreadCounts, 25000);
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -297,6 +303,7 @@ export function AppProvider({
       }
     });
     return () => {
+      unsubscribePushTap();
       clearInterval(poll);
       sub.remove();
     };

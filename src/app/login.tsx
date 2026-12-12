@@ -25,6 +25,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
 import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
+import { OtpCodeInput } from '../components/auth/OtpCodeInput';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api/client';
@@ -44,6 +45,10 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [twoFactorEmail, setTwoFactorEmail] = useState<string | null>(null);
+  const [twoFactorMaskedEmail, setTwoFactorMaskedEmail] = useState<string>('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [resending2FA, setResending2FA] = useState(false);
 
   const handleSubmit = async () => {
     setError(null);
@@ -65,6 +70,15 @@ export default function LoginScreen() {
         password,
       });
       setLoading(false);
+
+      if (res.requiresTwoFactor && res.email) {
+        setTwoFactorEmail(res.email);
+        setTwoFactorMaskedEmail(res.maskedEmail || res.email);
+        setTwoFactorCode('');
+        toast(res.message || 'Enter the 6-digit code sent to your email');
+        return;
+      }
+
       await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
       signIn(res.user);
       toast(`Welcome back, ${res.user.name || res.user.username}!`);
@@ -103,6 +117,43 @@ export default function LoginScreen() {
       setLoading(false);
       setError(err?.message || 'Invalid email/username or password. Please try again.');
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    }
+  };
+
+  const handleVerifyTwoFactor = async () => {
+    if (!twoFactorEmail) return;
+    setError(null);
+    if (twoFactorCode.trim().length < 6) {
+      setError('Please enter the 6-digit verification code');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api.verifyTwoFactorLogin(twoFactorEmail, twoFactorCode.trim());
+      setLoading(false);
+      await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
+      signIn(res.user);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast(`Welcome back, ${res.user.name || res.user.username}!`);
+      router.replace('/(tabs)');
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || 'Invalid or expired 6-digit code');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    }
+  };
+
+  const handleResendTwoFactor = async () => {
+    if (!twoFactorEmail || resending2FA) return;
+    setResending2FA(true);
+    setError(null);
+    try {
+      const res = await api.resendTwoFactorCode(twoFactorEmail);
+      toast(res.message || 'New 6-digit code sent');
+    } catch (err: any) {
+      setError(err?.message || 'Could not resend code');
+    } finally {
+      setResending2FA(false);
     }
   };
 
@@ -172,86 +223,153 @@ export default function LoginScreen() {
             {/* Form Fields */}
             <View style={styles.form}>
               {/* Email Address */}
-              <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-                <Mail size={18} color={colors.muted} />
-                <TextInput
-                  placeholder="Email address"
-                  placeholderTextColor={colors.muted}
-                  value={email}
-                  onChangeText={(t) => {
-                    setEmail(t);
-                    if (error) setError(null);
-                  }}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  style={[styles.input, { color: colors.ink }]}
-                />
-              </View>
+              {twoFactorEmail ? (
+                <View style={{ gap: 16, paddingVertical: 8 }}>
+                  <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700', textAlign: 'center' }}>
+                    Two-Factor Verification
+                  </Text>
+                  <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center', lineHeight: 19 }}>
+                    Enter the 6-digit sign-in code sent to {twoFactorMaskedEmail}
+                  </Text>
 
-              {/* Password */}
-              <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: error ? colors.brand : colors.line }]}>
-                <Lock size={18} color={error ? colors.brand : colors.muted} />
-                <TextInput
-                  placeholder="Password"
-                  placeholderTextColor={colors.muted}
-                  value={password}
-                  onChangeText={(t) => {
-                    setPassword(t);
-                    if (error) setError(null);
-                  }}
-                  secureTextEntry={!showPassword}
-                  style={[styles.input, { color: colors.ink }]}
-                />
-                <Pressable
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  style={styles.eyeBtn}
-                  hitSlop={10}
-                >
-                  {showPassword ? (
-                    <EyeOff size={18} color={colors.muted} />
-                  ) : (
-                    <Eye size={18} color={colors.muted} />
+                  <OtpCodeInput
+                    value={twoFactorCode}
+                    onChange={(val) => {
+                      setTwoFactorCode(val);
+                      if (error) setError(null);
+                    }}
+                  />
+
+                  {error && (
+                    <View style={styles.errorBanner}>
+                      <AlertCircle size={16} color="#FF3045" style={{ marginRight: 6 }} />
+                      <Text style={styles.errorText}>{error}</Text>
+                    </View>
                   )}
-                </Pressable>
-              </View>
 
-              {/* Inline Error Banner */}
-              {error && (
-                <View style={styles.errorBanner}>
-                  <AlertCircle size={16} color="#FF3045" style={{ marginRight: 6 }} />
-                  <Text style={styles.errorText}>{error}</Text>
-                </View>
-              )}
+                  <Pressable
+                    onPress={handleVerifyTwoFactor}
+                    disabled={loading}
+                    style={({ pressed }) => [
+                      styles.submitBtn,
+                      { backgroundColor: colors.brand },
+                      loading && { opacity: 0.75 },
+                      pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
+                    ]}
+                  >
+                    {loading ? (
+                      <View style={styles.loadingRow}>
+                        <ActivityIndicator size="small" color="#ffffff" />
+                        <Text style={styles.submitBtnText}>Verifying...</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.submitBtnText}>Verify & Sign In</Text>
+                    )}
+                  </Pressable>
 
-              {/* Forgot Password Link */}
-              <Pressable
-                onPress={() => router.push('/forgot-password' as any)}
-                style={styles.forgotBtn}
-                hitSlop={8}
-              >
-                <Text style={[styles.forgotText, { color: colors.brand }]}>Forgot password?</Text>
-              </Pressable>
-
-              {/* Full-width Red Sign In Button */}
-              <Pressable
-                onPress={handleSubmit}
-                disabled={loading}
-                style={({ pressed }) => [
-                  styles.submitBtn,
-                  { backgroundColor: colors.brand },
-                  loading && { opacity: 0.75 },
-                  pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
-                ]}
-              >
-                {loading ? (
-                  <View style={styles.loadingRow}>
-                    <ActivityIndicator size="small" color="#ffffff" />
-                    <Text style={styles.submitBtnText}>Signing in...</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Pressable
+                      onPress={() => {
+                        setTwoFactorEmail(null);
+                        setTwoFactorCode('');
+                        setError(null);
+                      }}
+                    >
+                      <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '600' }}>
+                        Use another account
+                      </Text>
+                    </Pressable>
+                    <Pressable onPress={handleResendTwoFactor} disabled={resending2FA}>
+                      <Text style={{ color: colors.brand, fontSize: 13, fontWeight: '700' }}>
+                        {resending2FA ? 'Sending...' : 'Resend code'}
+                      </Text>
+                    </Pressable>
                   </View>
-                ) : (
-                  <Text style={styles.submitBtnText}>Sign in</Text>
-                )}
-              </Pressable>
+                </View>
+              ) : (
+                <>
+                  <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+                    <Mail size={18} color={colors.muted} />
+                    <TextInput
+                      placeholder="Email address"
+                      placeholderTextColor={colors.muted}
+                      value={email}
+                      onChangeText={(t) => {
+                        setEmail(t);
+                        if (error) setError(null);
+                      }}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      style={[styles.input, { color: colors.ink }]}
+                    />
+                  </View>
+
+                  {/* Password */}
+                  <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: error ? colors.brand : colors.line }]}>
+                    <Lock size={18} color={error ? colors.brand : colors.muted} />
+                    <TextInput
+                      placeholder="Password"
+                      placeholderTextColor={colors.muted}
+                      value={password}
+                      onChangeText={(t) => {
+                        setPassword(t);
+                        if (error) setError(null);
+                      }}
+                      secureTextEntry={!showPassword}
+                      style={[styles.input, { color: colors.ink }]}
+                    />
+                    <Pressable
+                      onPress={() => setShowPassword((prev) => !prev)}
+                      style={styles.eyeBtn}
+                      hitSlop={10}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} color={colors.muted} />
+                      ) : (
+                        <Eye size={18} color={colors.muted} />
+                      )}
+                    </Pressable>
+                  </View>
+
+                  {/* Inline Error Banner */}
+                  {error && (
+                    <View style={styles.errorBanner}>
+                      <AlertCircle size={16} color="#FF3045" style={{ marginRight: 6 }} />
+                      <Text style={styles.errorText}>{error}</Text>
+                    </View>
+                  )}
+
+                  {/* Forgot Password Link */}
+                  <Pressable
+                    onPress={() => router.push('/forgot-password' as any)}
+                    style={styles.forgotBtn}
+                    hitSlop={8}
+                  >
+                    <Text style={[styles.forgotText, { color: colors.brand }]}>Forgot password?</Text>
+                  </Pressable>
+
+                  {/* Full-width Red Sign In Button */}
+                  <Pressable
+                    onPress={handleSubmit}
+                    disabled={loading}
+                    style={({ pressed }) => [
+                      styles.submitBtn,
+                      { backgroundColor: colors.brand },
+                      loading && { opacity: 0.75 },
+                      pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
+                    ]}
+                  >
+                    {loading ? (
+                      <View style={styles.loadingRow}>
+                        <ActivityIndicator size="small" color="#ffffff" />
+                        <Text style={styles.submitBtnText}>Signing in...</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.submitBtnText}>Sign in</Text>
+                    )}
+                  </Pressable>
+                </>
+              )}
             </View>
 
             {/* Divider & Android Google Sign-In */}

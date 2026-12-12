@@ -97,7 +97,7 @@ const popularLocations = [
 export default function PostCreateScreen() {
   const { colors } = useTheme();
   const { toast } = useApp();
-  const { startUpload } = useUpload();
+  const { startUpload, preUploadVideo } = useUpload();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
     insets.top,
@@ -292,6 +292,13 @@ export default function PostCreateScreen() {
       clearTimeout(timer);
     };
   }, [locationModalOpen, locationSearchQuery]);
+
+  // Start compressing & uploading video in the background while the user writes their caption
+  useEffect(() => {
+    if (media.kind === 'video' && media.src) {
+      preUploadVideo(media.src);
+    }
+  }, [media.kind, media.src, preUploadVideo]);
 
   // Fetch users when tag modal is open
   useEffect(() => {

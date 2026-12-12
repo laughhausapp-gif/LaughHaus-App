@@ -15,6 +15,14 @@ const GOOGLE_ANDROID_CLIENT_ID =
   process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ||
   '887589638355-7oflevc40lsk0ncod6a5v45k3ejqsqpv.apps.googleusercontent.com';
 
+// Google Android OAuth 2.0 requires the reversed client ID scheme (or verified package scheme),
+// NOT the generic app scheme ("laughhausnewapp://") which causes Error 400: invalid_request.
+const GOOGLE_ANDROID_REVERSED_SCHEME = `com.googleusercontent.apps.${GOOGLE_ANDROID_CLIENT_ID.replace(
+  '.apps.googleusercontent.com',
+  ''
+)}`;
+const GOOGLE_ANDROID_REDIRECT_URI = `${GOOGLE_ANDROID_REVERSED_SCHEME}:/oauth2redirect/google`;
+
 interface GoogleSignInButtonProps {
   label?: string;
   onError?: (msg: string) => void;
@@ -38,6 +46,7 @@ function AndroidGoogleSignInButton({
 
   const [request, response, promptAsync] = Google.useAuthRequest({
     androidClientId: GOOGLE_ANDROID_CLIENT_ID,
+    redirectUri: GOOGLE_ANDROID_REDIRECT_URI,
     scopes: ['profile', 'email'],
   });
 

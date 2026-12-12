@@ -397,6 +397,7 @@ export default function CameraScreen() {
             facing={facing}
             enableTorch={torch}
             mode="video"
+            videoQuality="720p"
             onCameraReady={() => setIsCameraReady(true)}
           />
         ) : (

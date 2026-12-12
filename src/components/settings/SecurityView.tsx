@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -34,7 +34,61 @@ export function SecurityView({ onBack }: SecurityViewProps) {
 
   const [twoFactor, setTwoFactor] = useState(false);
   const [securityAlerts, setSecurityAlerts] = useState(true);
+  const [savingSecurity, setSavingSecurity] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getSecuritySettings()
+      .then((res) => {
+        if (!active || !res) return;
+        setTwoFactor(Boolean(res.twoFactorEnabled));
+        setSecurityAlerts(res.securityAlertsEnabled !== false);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleTwoFactor = async (val: boolean) => {
+    if (savingSecurity) return;
+    setTwoFactor(val);
+    setSavingSecurity(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      const updated = await api.updateSecuritySettings({ twoFactorEnabled: val });
+      setTwoFactor(Boolean(updated.twoFactorEnabled));
+      toast(
+        updated.twoFactorEnabled
+          ? 'Two-factor authentication enabled'
+          : 'Two-factor authentication disabled'
+      );
+    } catch (err: any) {
+      setTwoFactor(!val);
+      toast(err?.message || 'Could not update 2FA setting');
+    } finally {
+      setSavingSecurity(false);
+    }
+  };
+
+  const handleToggleSecurityAlerts = async (val: boolean) => {
+    if (savingSecurity) return;
+    setSecurityAlerts(val);
+    setSavingSecurity(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      const updated = await api.updateSecuritySettings({ securityAlertsEnabled: val });
+      setSecurityAlerts(Boolean(updated.securityAlertsEnabled));
+      toast(val ? 'Security alerts enabled' : 'Security alerts disabled');
+    } catch (err: any) {
+      setSecurityAlerts(!val);
+      toast(err?.message || 'Could not update security alerts');
+    } finally {
+      setSavingSecurity(false);
+    }
+  };
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -119,15 +173,13 @@ export function SecurityView({ onBack }: SecurityViewProps) {
                 <Text style={[styles.rowLabel, { color: colors.ink }]}>Two-factor authentication</Text>
               </View>
               <Text style={[styles.rowDesc, { color: colors.muted }]}>
-                Require an SMS code or authenticator app when signing in.
+                Require a 6-digit email verification code when signing in.
               </Text>
             </View>
             <Switch
               value={twoFactor}
-              onValueChange={(val) => {
-                setTwoFactor(val);
-                toast(val ? '2FA enabled' : '2FA disabled');
-              }}
+              disabled={savingSecurity}
+              onValueChange={handleToggleTwoFactor}
               trackColor={{ false: colors.line, true: colors.brand }}
               thumbColor="#ffffff"
             />
@@ -142,7 +194,8 @@ export function SecurityView({ onBack }: SecurityViewProps) {
             </View>
             <Switch
               value={securityAlerts}
-              onValueChange={setSecurityAlerts}
+              disabled={savingSecurity}
+              onValueChange={handleToggleSecurityAlerts}
               trackColor={{ false: colors.line, true: colors.brand }}
               thumbColor="#ffffff"
             />

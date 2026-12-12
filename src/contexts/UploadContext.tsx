@@ -8,7 +8,7 @@ import React, {
 } from 'react';
 import * as Haptics from 'expo-haptics';
 import * as FileSystem from 'expo-file-system/legacy';
-import { api, ensureReadableLocalFile } from '../services/api/client';
+import { api, ensureReadableLocalFile, compressVideoForUpload } from '../services/api/client';
 
 const MAX_VIDEO_DURATION_SECONDS = 600; // 10 minutes cap (#22)
 const MAX_VIDEO_FILE_BYTES = 500 * 1024 * 1024; // 500 MB cap (#22)
@@ -39,6 +39,7 @@ interface UploadContextValue {
   activeTask: ActiveUploadTask | null;
   tasks: ActiveUploadTask[];
   completedUploadsCount: number;
+  preUploadVideo: (src: string) => void;
   startUpload: (params: {
     media: { src: string; kind: 'video' | 'photo'; edit?: any };
     caption: string;
@@ -61,6 +62,31 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
   // Keep a ref of cancelled task IDs to prevent publishing if cancelled in-flight
   const cancelledIdsRef = useRef<Set<string>>(new Set());
+
+  // Pre-upload cache: starts compressing & uploading while user types caption on /post
+  const preUploadRef = useRef<{
+    src: string;
+    promise: Promise<{ videoId: string; streamId: string } | null>;
+  } | null>(null);
+
+  const preUploadVideo = useCallback((src: string) => {
+    if (!src || src.startsWith('http://') || src.startsWith('https://')) return;
+    if (preUploadRef.current?.src === src) return;
+
+    const promise = (async () => {
+      try {
+        const token = await api.getAuthToken();
+        if (!token) return null;
+        const safeSrc = await ensureReadableLocalFile(src, 'mp4');
+        const compressedSrc = await compressVideoForUpload(safeSrc);
+        return await api.uploadVideoToCloudflare(compressedSrc);
+      } catch {
+        return null;
+      }
+    })();
+
+    preUploadRef.current = { src, promise };
+  }, []);
 
   const activeTask = tasks.length > 0 ? tasks[0] : null;
 
@@ -118,11 +144,6 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       }
 
       if (task.media.kind === 'video') {
-        updateTask(task.id, {
-          progress: 20,
-          statusText: 'Uploading video...',
-        });
-
         const tags = (task.caption.match(/#[a-zA-Z0-9_]+/g) || []).map((t) => t.substring(1));
         const explicitMentions = task.mentions || [];
         const captionMentions = (task.caption.match(/@[a-zA-Z0-9_.]+/g) || []).map((m) => m.substring(1));
@@ -133,33 +154,71 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         };
 
         let cfResult: { videoId: string; streamId: string } | null = null;
-        try {
-          cfResult = await api.uploadVideoToCloudflare(safeMediaSrc, (pct) => {
+
+        // Check if pre-upload for this exact video is already running or finished!
+        if (preUploadRef.current && preUploadRef.current.src === task.media.src) {
+          updateTask(task.id, {
+            progress: 70,
+            statusText: 'Finishing background upload...',
+          });
+          const preResult = await preUploadRef.current.promise.catch(() => null);
+          preUploadRef.current = null;
+          if (preResult) {
+            cfResult = preResult;
+          }
+        }
+
+        if (!cfResult) {
+          // Compress video client-side first (70-85% smaller -> 4-6x faster upload)
+          updateTask(task.id, {
+            progress: 12,
+            statusText: 'Optimizing video for fast upload...',
+          });
+          const compressedSrc = await compressVideoForUpload(safeMediaSrc, (compPct) => {
             if (cancelledIdsRef.current.has(task.id)) return;
+            const scaled = 12 + Math.round(compPct * 0.18); // 12% -> 30%
             updateTask(task.id, {
-              progress: pct,
-              statusText: pct >= 90 ? 'Finalizing video...' : `Uploading (${pct}%)`,
+              progress: scaled,
+              statusText: `Optimizing video (${compPct}%)...`,
             });
           });
-        } catch (cfErr) {
-          console.warn('Direct Cloudflare upload failed, fallback to server upload:', cfErr);
+
+          if (cancelledIdsRef.current.has(task.id)) return;
+
           updateTask(task.id, {
-            progress: 55,
+            progress: 30,
             statusText: 'Uploading video...',
           });
-          await api.uploadMediaFile(safeMediaSrc, 'video', {
-            caption: task.caption,
-            destination: task.destination,
-            tags,
-            categories: task.categories,
-            mentions: combinedMentions,
-            mediaEdit: combinedMediaEdit,
-            duration: task.media.edit?.duration,
-            allowComments: task.permissions['Allow comments'],
-            allowDuet: task.permissions['Allow Duet'],
-            allowStitch: task.permissions['Allow Stitch'],
-          });
-          cfResult = null;
+
+          try {
+            cfResult = await api.uploadVideoToCloudflare(compressedSrc, (pct) => {
+              if (cancelledIdsRef.current.has(task.id)) return;
+              const scaled = 30 + Math.round(pct * 0.62); // 30% -> 92%
+              updateTask(task.id, {
+                progress: Math.min(92, scaled),
+                statusText: pct >= 90 ? 'Finalizing video...' : `Uploading (${pct}%)`,
+              });
+            });
+          } catch (cfErr) {
+            console.warn('Direct Cloudflare upload failed, fallback to server upload:', cfErr);
+            updateTask(task.id, {
+              progress: 55,
+              statusText: 'Uploading video...',
+            });
+            await api.uploadMediaFile(compressedSrc, 'video', {
+              caption: task.caption,
+              destination: task.destination,
+              tags,
+              categories: task.categories,
+              mentions: combinedMentions,
+              mediaEdit: combinedMediaEdit,
+              duration: task.media.edit?.duration,
+              allowComments: task.permissions['Allow comments'],
+              allowDuet: task.permissions['Allow Duet'],
+              allowStitch: task.permissions['Allow Stitch'],
+            });
+            cfResult = null;
+          }
         }
 
         if (cancelledIdsRef.current.has(task.id)) return;
@@ -167,9 +226,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         if (cfResult) {
           // 2. Publish post metadata
           updateTask(task.id, {
-            progress: 92,
+            progress: 93,
             status: 'processing',
-            statusText: 'Processing video...',
+            statusText: 'Publishing video...',
           });
 
           await api.publishVideo(cfResult.videoId, {
@@ -187,10 +246,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             allowStitch: task.permissions['Allow Stitch'],
           });
 
-          // 3. Poll for Cloudflare encoding completion so the video is fully ready when feed refreshes
+          // 3. Brief poll (up to ~6s) for Cloudflare readiness; webhook finishes anything longer in background
           let isReady = false;
           let attempts = 0;
-          const maxAttempts = 12; // 12 * 1.5s = ~18 seconds
+          const maxAttempts = 4;
           while (!isReady && attempts < maxAttempts) {
             attempts++;
             if (cancelledIdsRef.current.has(task.id)) return;
@@ -205,7 +264,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
               console.warn('Poll status error:', pollErr);
             }
             updateTask(task.id, {
-              progress: Math.min(99, 92 + attempts),
+              progress: Math.min(99, 93 + attempts),
               statusText: 'Processing video...',
             });
           }
@@ -337,6 +396,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         activeTask,
         tasks,
         completedUploadsCount,
+        preUploadVideo,
         startUpload,
         retryUpload,
         dismissTask,

@@ -89,8 +89,11 @@ export async function ensureReadableLocalFile(rawUri: string, ext = 'mp4'): Prom
     }
   } catch {}
 
-  // If already in uploads directory, return normalized URI
-  if (normalized.startsWith(uploadsDir)) {
+  // If already in uploads or drafts directory, return normalized URI without re-copying
+  if (
+    normalized.startsWith(uploadsDir) ||
+    (FileSystem.documentDirectory && normalized.startsWith(`${FileSystem.documentDirectory}drafts/`))
+  ) {
     return normalized;
   }
 
@@ -112,6 +115,57 @@ export async function ensureReadableLocalFile(rawUri: string, ext = 'mp4'): Prom
   }
 
   return normalized;
+}
+
+/**
+ * Hardware-accelerated client-side video compression via react-native-compressor.
+ * Compresses large 4K/high-bitrate mobile recordings to fast-uploading 720p H.264 (~70-85% smaller).
+ * Gracefully falls back to the original URI if running in Expo Go or Web where the native module isn't linked.
+ */
+export async function compressVideoForUpload(
+  fileUri: string,
+  onProgress?: (pct: number) => void,
+): Promise<string> {
+  if (!fileUri || Platform.OS === 'web' || fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+    return fileUri;
+  }
+
+  try {
+    // Skip compression for already-small clips (< 8 MB)
+    const info = await FileSystem.getInfoAsync(fileUri).catch(() => null);
+    if (info && info.exists && 'size' in info && typeof info.size === 'number' && info.size < 8 * 1024 * 1024) {
+      return fileUri;
+    }
+
+    // Dynamically import so Expo Go / Web never crash if native compressor isn't bundled
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const compressor = require('react-native-compressor');
+    const VideoCompressor = compressor?.Video;
+    if (!VideoCompressor || typeof VideoCompressor.compress !== 'function') {
+      return fileUri;
+    }
+
+    const compressedUri: string = await VideoCompressor.compress(
+      fileUri,
+      {
+        compressionMethod: 'auto',
+        maxSize: 1280,
+      },
+      (progress: number) => {
+        if (typeof progress === 'number' && !isNaN(progress)) {
+          onProgress?.(Math.min(100, Math.max(0, Math.round(progress * 100))));
+        }
+      },
+    );
+
+    if (compressedUri && typeof compressedUri === 'string') {
+      return compressedUri;
+    }
+    return fileUri;
+  } catch (err) {
+    console.warn('Client-side video compression skipped (using original file):', err);
+    return fileUri;
+  }
 }
 
 export class ApiClient {
@@ -298,8 +352,10 @@ export class ApiClient {
   public async login(data: {
     usernameOrEmail: string;
     password: string;
-  }): Promise<AuthResponse> {
-    const res = await this.request<AuthResponse>('/auth/login', {
+  }): Promise<AuthResponse & { requiresTwoFactor?: boolean; email?: string; maskedEmail?: string; message?: string }> {
+    const res = await this.request<
+      AuthResponse & { requiresTwoFactor?: boolean; email?: string; maskedEmail?: string; message?: string }
+    >('/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -308,6 +364,54 @@ export class ApiClient {
       await this.setStoredUser(res.user);
     }
     return res;
+  }
+
+  public async verifyTwoFactorLogin(email: string, code: string): Promise<AuthResponse> {
+    const res = await this.request<AuthResponse>('/auth/2fa/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    });
+    if (res.token) {
+      await this.setAuthToken(res.token);
+      await this.setStoredUser(res.user);
+    }
+    return res;
+  }
+
+  public async resendTwoFactorCode(email: string): Promise<{ success: boolean; message: string }> {
+    return this.request<{ success: boolean; message: string }>('/auth/2fa/resend', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  public async getSecuritySettings(): Promise<{
+    email: string | null;
+    twoFactorEnabled: boolean;
+    securityAlertsEnabled: boolean;
+  }> {
+    return this.request('/auth/security');
+  }
+
+  public async updateSecuritySettings(data: {
+    twoFactorEnabled?: boolean;
+    securityAlertsEnabled?: boolean;
+  }): Promise<{
+    email: string | null;
+    twoFactorEnabled: boolean;
+    securityAlertsEnabled: boolean;
+  }> {
+    return this.request('/auth/security', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  public async registerPushToken(pushToken: string | null): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>('/users/push-token', {
+      method: 'POST',
+      body: JSON.stringify({ pushToken }),
+    });
   }
 
   public async googleAuth(data: {
@@ -731,7 +835,40 @@ export class ApiClient {
 
     onProgress?.(25);
 
-    // 3. Fast direct upload to Cloudflare with real upload progress tracking
+    // 3. Fast native disk-streaming upload to Cloudflare Stream via FileSystem.createUploadTask
+    //    (Uses native NSURLSession/OkHttp with real progress, much faster & lower memory than JS XHR)
+    if (Platform.OS !== 'web' && (uploadUri.startsWith('file://') || uploadUri.startsWith('content://'))) {
+      try {
+        const uploadTask = FileSystem.createUploadTask(
+          directUpload.uploadUrl,
+          uploadUri,
+          {
+            httpMethod: 'POST',
+            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+            fieldName: 'file',
+          },
+          (data) => {
+            if (data.totalBytesExpectedToSend > 0) {
+              const uploadPct = Math.round((data.totalBytesSent / data.totalBytesExpectedToSend) * 70);
+              onProgress?.(Math.min(95, 25 + uploadPct));
+            }
+          },
+        );
+        const taskRes = await uploadTask.uploadAsync();
+        if (taskRes && taskRes.status >= 200 && taskRes.status < 300) {
+          onProgress?.(96);
+          return {
+            videoId: directUpload.videoId,
+            streamId: directUpload.streamId,
+          };
+        }
+        throw new Error(`Native Cloudflare upload failed (${taskRes?.status || 'unknown'})`);
+      } catch (nativeErr) {
+        console.warn('Native createUploadTask failed, trying XHR fallback:', nativeErr);
+      }
+    }
+
+    // 4. Fallback: XMLHttpRequest with progress tracking
     try {
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();

@@ -5,7 +5,11 @@
     "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/laughhausIcon1024.png",
-    "scheme": ["laughhausnewapp", "me.laughhaus.app"],
+    "scheme": [
+      "laughhausnewapp",
+      "me.laughhaus.app",
+      "com.googleusercontent.apps.887589638355-7oflevc40lsk0ncod6a5v45k3ejqsqpv"
+    ],
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/images/laughhausIcon1024.png",
@@ -34,12 +38,31 @@
           "action": "VIEW",
           "autoVerify": true,
           "data": [
-            { "scheme": "https", "host": "laughhaus.me", "pathPrefix": "/video" },
-            { "scheme": "https", "host": "www.laughhaus.me", "pathPrefix": "/video" },
-            { "scheme": "https", "host": "laughhaus.me", "pathPrefix": "/user" },
-            { "scheme": "https", "host": "www.laughhaus.me", "pathPrefix": "/user" }
+            {
+              "scheme": "https",
+              "host": "laughhaus.me",
+              "pathPrefix": "/video"
+            },
+            {
+              "scheme": "https",
+              "host": "www.laughhaus.me",
+              "pathPrefix": "/video"
+            },
+            {
+              "scheme": "https",
+              "host": "laughhaus.me",
+              "pathPrefix": "/user"
+            },
+            {
+              "scheme": "https",
+              "host": "www.laughhaus.me",
+              "pathPrefix": "/user"
+            }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ],
       "permissions": [
@@ -49,7 +72,8 @@
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VIDEO",
-        "android.permission.READ_MEDIA_AUDIO"
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -77,7 +101,15 @@
           "recordAudioAndroid": true
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "react-native-compressor",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/laughhausIcon1024.png",
+          "color": "#E11D48"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
