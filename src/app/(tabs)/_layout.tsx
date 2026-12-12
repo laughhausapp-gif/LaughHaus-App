@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs, router } from 'expo-router';
 import { Home, Compass, Plus, Inbox, User } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -11,6 +12,9 @@ export default function TabLayout() {
   const { colors, isDark } = useTheme();
   const { t } = usePreferences();
   const { unreadCount } = useApp();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 8);
+  const tabBarHeight = 58 + bottomInset;
 
   return (
     <Tabs
@@ -20,9 +24,9 @@ export default function TabLayout() {
           backgroundColor: isDark ? '#000000' : '#ffffff',
           borderTopColor: isDark ? '#1f1f23' : '#e5e7eb',
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 64,
+          height: tabBarHeight,
           paddingTop: 8,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
+          paddingBottom: bottomInset,
         },
         tabBarActiveTintColor: colors.brand,
         tabBarInactiveTintColor: isDark ? 'rgba(255,255,255,0.6)' : colors.muted,
