@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View, ActivityIndicator, StyleSheet, Platform } from 'react-native';
-import * as WebBrowser from 'expo-web-browser';
-import * as Google from 'expo-auth-session/providers/google';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
@@ -9,19 +7,9 @@ import { api } from '../../services/api/client';
 import { useApp } from '../../contexts/AppContext';
 import { useTheme } from '../../contexts/ThemeContext';
 
-WebBrowser.maybeCompleteAuthSession();
-
-const GOOGLE_ANDROID_CLIENT_ID =
-  process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ||
-  '887589638355-7oflevc40lsk0ncod6a5v45k3ejqsqpv.apps.googleusercontent.com';
-
-// Google Android OAuth 2.0 requires the reversed client ID scheme (or verified package scheme),
-// NOT the generic app scheme ("laughhausnewapp://") which causes Error 400: invalid_request.
-const GOOGLE_ANDROID_REVERSED_SCHEME = `com.googleusercontent.apps.${GOOGLE_ANDROID_CLIENT_ID.replace(
-  '.apps.googleusercontent.com',
-  ''
-)}`;
-const GOOGLE_ANDROID_REDIRECT_URI = `${GOOGLE_ANDROID_REVERSED_SCHEME}:/oauth2redirect/google`;
+const GOOGLE_WEB_CLIENT_ID =
+  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
+  '887589638355-o8fmmepa50ut54hk7k2osdn1dbnikhqk.apps.googleusercontent.com';
 
 interface GoogleSignInButtonProps {
   label?: string;
@@ -29,11 +17,21 @@ interface GoogleSignInButtonProps {
 }
 
 export function GoogleSignInButton(props: GoogleSignInButtonProps) {
-  // Android-first rollout: guard BEFORE calling Google.useAuthRequest so iOS & Web never throw
+  // Android-first rollout: only render on Android (keeps iOS compliant with Apple Guideline 4.8)
   if (Platform.OS !== 'android') {
     return null;
   }
   return <AndroidGoogleSignInButton {...props} />;
+}
+
+function getNativeGoogleSignin() {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('@react-native-google-signin/google-signin');
+    return mod?.GoogleSignin ? mod : null;
+  } catch {
+    return null;
+  }
 }
 
 function AndroidGoogleSignInButton({
@@ -44,67 +42,109 @@ function AndroidGoogleSignInButton({
   const { signIn, toast } = useApp();
   const [loading, setLoading] = useState(false);
 
-  const [request, response, promptAsync] = Google.useAuthRequest({
-    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
-    redirectUri: GOOGLE_ANDROID_REDIRECT_URI,
-    scopes: ['profile', 'email'],
-  });
-
   useEffect(() => {
-    if (!response) return;
+    const mod = getNativeGoogleSignin();
+    if (!mod) return;
+    try {
+      mod.GoogleSignin.configure({
+        webClientId: GOOGLE_WEB_CLIENT_ID,
+        offlineAccess: false,
+      });
+    } catch (err) {
+      console.warn('GoogleSignin.configure error:', err);
+    }
+  }, []);
 
-    if (response.type === 'success') {
-      const idToken = response.authentication?.idToken;
-      const accessToken = response.authentication?.accessToken;
+  const handlePress = async () => {
+    if (loading) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
-      if (!idToken && !accessToken) {
-        onError?.('Google did not return a valid session token. Please try again.');
+    const mod = getNativeGoogleSignin();
+    if (!mod) {
+      const msg = 'Google Sign-In requires an installed app build (not Expo Go).';
+      onError?.(msg);
+      toast(msg);
+      return;
+    }
+
+    const { GoogleSignin, statusCodes } = mod;
+    setLoading(true);
+    try {
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+
+      // Clear any stale cached Google session so the native account picker always opens cleanly
+      await GoogleSignin.signOut().catch(() => {});
+
+      const signInRes: any = await GoogleSignin.signIn();
+
+      // User dismissed the native account picker
+      if (signInRes?.type === 'cancelled') {
+        setLoading(false);
         return;
       }
 
-      setLoading(true);
-      api
-        .googleAuth({ idToken: idToken || undefined, accessToken: accessToken || undefined })
-        .then(async (res) => {
-          signIn(res.user);
-          await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-          toast(`Welcome${res.user?.name ? `, ${res.user.name}` : ''}!`);
+      let idToken: string | undefined =
+        signInRes?.data?.idToken || signInRes?.idToken || undefined;
+      let accessToken: string | undefined = undefined;
 
-          if (res.isNewUser) {
-            router.replace('/onboarding-interests' as any);
-          } else {
-            router.replace('/(tabs)');
-          }
-        })
-        .catch((err: any) => {
-          const msg = err?.message || 'Google sign-in failed. Please try again.';
-          onError?.(msg);
-          toast(msg);
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    } else if (response.type === 'error') {
-      const msg = response.error?.message || 'Google sign-in was interrupted. Please try again.';
+      if (!idToken) {
+        try {
+          const tokens = await GoogleSignin.getTokens();
+          idToken = tokens?.idToken || undefined;
+          accessToken = tokens?.accessToken || undefined;
+        } catch {}
+      }
+
+      if (!idToken && !accessToken) {
+        throw new Error('Google did not return a valid session token. Please try again.');
+      }
+
+      const res = await api.googleAuth({ idToken, accessToken });
+      signIn(res.user);
+      await AsyncStorage.setItem('laughhaus.has_visited', 'true').catch(() => {});
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast(`Welcome${res.user?.name ? `, ${res.user.name}` : ''}!`);
+
+      if (res.isNewUser) {
+        router.replace('/onboarding-interests' as any);
+      } else {
+        router.replace('/(tabs)');
+      }
+    } catch (err: any) {
+      const code = err?.code;
+      if (
+        code === statusCodes?.SIGN_IN_CANCELLED ||
+        code === 'SIGN_IN_CANCELLED' ||
+        code === '12501'
+      ) {
+        // User cancelled — don't show an error banner
+        return;
+      }
+      if (code === statusCodes?.IN_PROGRESS) {
+        return;
+      }
+      const msg =
+        code === statusCodes?.PLAY_SERVICES_NOT_AVAILABLE
+          ? 'Google Play Services is not available on this device.'
+          : err?.message || 'Google sign-in failed. Please try again.';
       onError?.(msg);
+      toast(msg);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    } finally {
+      setLoading(false);
     }
-  }, [response, signIn, toast, onError]);
+  };
 
   return (
     <Pressable
-      disabled={!request || loading}
-      onPress={() => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        promptAsync();
-      }}
+      disabled={loading}
+      onPress={handlePress}
       style={({ pressed }) => [
         styles.btn,
         {
           borderColor: colors.line,
           backgroundColor: colors.bg,
-          opacity: !request || loading ? 0.65 : pressed ? 0.85 : 1,
+          opacity: loading ? 0.65 : pressed ? 0.85 : 1,
         },
       ]}
     >

@@ -109,7 +109,8 @@
           "icon": "./assets/images/laughhausIcon1024.png",
           "color": "#E11D48"
         }
-      ]
+      ],
+      "@react-native-google-signin/google-signin"
     ],
     "experiments": {
       "typedRoutes": true
