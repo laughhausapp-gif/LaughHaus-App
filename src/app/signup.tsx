@@ -47,7 +47,7 @@ function maskEmail(raw: string): string {
 }
 
 export default function SignUpScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { signIn, toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -415,7 +415,7 @@ export default function SignUpScreen() {
               {/* Centered Colorful App Logo */}
               <View style={styles.logoContainer}>
                 <Image
-                  source={resolveAsset('logo')}
+                  source={resolveAsset(isDark ? 'logo_white' : 'logo')}
                   style={styles.logo}
                   contentFit="contain"
                 />

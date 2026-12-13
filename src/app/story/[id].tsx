@@ -394,24 +394,37 @@ export default function StoryViewerScreen() {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
 
-      {/* Story Media Background */}
-      {isVideoStory && mediaUri ? (
-        <StoryVideoLayer
-          key={currentStory?.id || `story_video_${storyIndex}`}
-          src={mediaUri}
-          isPaused={isPaused}
-          onProgress={handleVideoProgress}
-          onFinished={handleNext}
-          expectedDuration={currentStory?.duration ? Number(currentStory.duration) : undefined}
-        />
-      ) : (
-        <Image
-          key={currentStory?.id || `story_photo_${storyIndex}`}
-          source={resolveAsset(mediaUri)}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-        />
-      )}
+      {/* Story Media Contained Below Status/Network Bar & Above Bottom Nav Bar */}
+      <View
+        style={{
+          position: 'absolute',
+          top: topPadding,
+          left: 0,
+          right: 0,
+          bottom: Math.max(insets.bottom, 12),
+          borderRadius: 16,
+          overflow: 'hidden',
+          backgroundColor: '#000000',
+        }}
+      >
+        {isVideoStory && mediaUri ? (
+          <StoryVideoLayer
+            key={currentStory?.id || `story_video_${storyIndex}`}
+            src={mediaUri}
+            isPaused={isPaused}
+            onProgress={handleVideoProgress}
+            onFinished={handleNext}
+            expectedDuration={currentStory?.duration ? Number(currentStory.duration) : undefined}
+          />
+        ) : (
+          <Image
+            key={currentStory?.id || `story_photo_${storyIndex}`}
+            source={resolveAsset(mediaUri)}
+            style={StyleSheet.absoluteFill}
+            contentFit="contain"
+          />
+        )}
+      </View>
 
       {/* Tap & Hold Gesture Areas */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -432,7 +445,16 @@ export default function StoryViewerScreen() {
       </View>
 
       {/* UI Overlay */}
-      <View style={[styles.safeOverlay, { paddingTop: topPadding + 6 }]} pointerEvents="box-none">
+      <View
+        style={[
+          styles.safeOverlay,
+          {
+            paddingTop: topPadding + 10,
+            paddingBottom: Math.max(insets.bottom, 16) + 8,
+          },
+        ]}
+        pointerEvents="box-none"
+      >
         {/* Top Header Section */}
         <View style={styles.topContainer}>
           {/* Segmented Progress Bars */}

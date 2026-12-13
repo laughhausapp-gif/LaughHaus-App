@@ -32,7 +32,7 @@ import { api } from '../services/api/client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function LoginScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { signIn, toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -210,7 +210,7 @@ export default function LoginScreen() {
           <View style={[styles.card, { backgroundColor: colors.bg }]}>
             {/* Centered Colorful App Logo */}
             <Image
-              source={resolveAsset('logo')}
+              source={resolveAsset(isDark ? 'logo_white' : 'logo')}
               style={styles.logo}
               contentFit="contain"
             />

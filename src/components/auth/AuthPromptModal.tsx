@@ -9,7 +9,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
 
 export function AuthPromptModal() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { authPromptVisible, dismissAuthPrompt } = useApp();
 
   const handleSignIn = () => {
@@ -26,7 +26,7 @@ export function AuthPromptModal() {
     <BottomSheet open={authPromptVisible} onClose={dismissAuthPrompt}>
       <View style={styles.container}>
         <Image
-          source={resolveAsset('logo')}
+          source={resolveAsset(isDark ? 'logo_white' : 'logo')}
           style={styles.logo}
           contentFit="contain"
         />

@@ -245,7 +245,7 @@ export default function SplashScreen() {
           {/* Logo & Welcome text */}
           <View style={styles.heroSection}>
             <Image
-              source={resolveAsset('logo')}
+              source={resolveAsset('logo_white')}
               style={styles.logo}
               contentFit="contain"
             />

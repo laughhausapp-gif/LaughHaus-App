@@ -16,8 +16,10 @@ export const PrototypeAssets: Record<string, any> = {
   'LaughHaus_Fun.png': require('../../assets/prototype/LaughHaus_Fun.png'),
   '/LaughHaus_2.png': require('../../assets/prototype/LaughHaus_2.png'),
   'LaughHaus_2.png': require('../../assets/prototype/LaughHaus_2.png'),
-  'logo': require('../../assets/prototype/LaughHaus_App_Logo.png'),
-  'logo_icon': require('../../assets/prototype/LaghHaus_App_(1).png'),
+  'logo': require('../../assets/images/laughhausLogoDark.png'),
+  'logo_dark': require('../../assets/images/laughhausLogoDark.png'),
+  'logo_white': require('../../assets/images/laughhausLogoWhite.png'),
+  'logo_icon': require('../../assets/images/laughhausIcon1024.png'),
 };
 
 export const SampleVideoUri = require('../../assets/prototype/LaughHaus%20is%20a%20place%20for%20everyone%20to%20have%20fun.mp4');

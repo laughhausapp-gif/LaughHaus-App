@@ -52,7 +52,7 @@ const GRID_ITEM_SIZE = (SCREEN_WIDTH - 4) / 3;
 type ProfileTab = 'videos' | 'reposts' | 'likes' | 'saved';
 
 export default function ProfileScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { user, setUser, signedIn, toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -326,7 +326,7 @@ export default function ProfileScreen() {
 
         <View style={styles.guestContainer}>
           <Image
-            source={resolveAsset('logo')}
+            source={resolveAsset(isDark ? 'logo_white' : 'logo')}
             style={styles.guestLogo}
             contentFit="contain"
           />

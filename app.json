@@ -87,8 +87,8 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#000000",
-          "image": "./assets/images/laughhausIcon512.png",
-          "imageWidth": 180,
+          "image": "./assets/images/laughhausSplashWhite.png",
+          "imageWidth": 200,
           "resizeMode": "contain"
         }
       ],
