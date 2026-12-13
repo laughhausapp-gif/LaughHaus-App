@@ -603,6 +603,8 @@ export class ApiClient {
     return this.request<{
       status: 'ready' | 'inprogress' | 'error';
       url?: string;
+      watermarkedUrl?: string;
+      username?: string;
       kind?: 'video' | 'photo';
       percentComplete?: number;
       message?: string;

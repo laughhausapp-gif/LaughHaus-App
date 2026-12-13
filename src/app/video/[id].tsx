@@ -163,6 +163,7 @@ export default function VideoDetailScreen() {
               isActive={index === activeIndex}
               shouldPreload={Math.abs(index - activeIndex) <= 1}
               itemHeight={screenHeight}
+              bottomInset={Math.max(insets.bottom, Platform.OS === 'android' ? 12 : 0)}
               onComments={() => setCommentsOpen(true)}
               onShare={() => setShareOpen(true)}
               onMore={() => setMoreOpen(true)}

@@ -83,6 +83,8 @@ interface AppContextValue {
   notify: (item: NewNotification, delayMs?: number) => void;
   markRead: (id: string) => void;
   markAllRead: () => void;
+  homeRefreshCount: number;
+  triggerHomeRefresh: () => void;
 }
 
 const typeToSetting: Record<ActivityType, NotificationKey | null> = {
@@ -115,6 +117,10 @@ export function AppProvider({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<Activity[]>(seedActivity);
   const [remoteUnreadCount, setRemoteUnreadCount] = useState<number>(0);
+  const [homeRefreshCount, setHomeRefreshCount] = useState<number>(0);
+  const triggerHomeRefresh = useCallback(() => {
+    setHomeRefreshCount((c) => c + 1);
+  }, []);
   const timer = useRef<any>(null);
   const pendingAction = useRef<(() => void) | null>(null);
   const prefsRef = useRef(prefs);
@@ -340,6 +346,8 @@ export function AppProvider({
       notify,
       markRead,
       markAllRead,
+      homeRefreshCount,
+      triggerHomeRefresh,
     }),
     [
       signedIn,
@@ -358,6 +366,8 @@ export function AppProvider({
       notify,
       markRead,
       markAllRead,
+      homeRefreshCount,
+      triggerHomeRefresh,
     ]
   );
 

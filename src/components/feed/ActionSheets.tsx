@@ -93,55 +93,77 @@ async function saveMediaToGallery(video?: Video, toast?: (msg: string) => void) 
     return;
   }
   const isPhoto = video.kind === 'photo' || !video.videoUri;
-  toast?.(isPhoto ? 'Saving photo to gallery...' : 'Preparing video download...');
+  toast?.(isPhoto ? 'Preparing watermarked photo...' : 'Preparing watermarked video...');
 
   try {
-    // Cloudflare Stream HLS manifests (.m3u8) cannot be saved directly as MP4.
-    // Ask our backend to enable/fetch Cloudflare Stream's direct MP4 download URL.
-    if (!isPhoto && mediaUrl.includes('.m3u8')) {
-      let mp4Url: string | undefined;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const res = await api.getVideoDownloadUrl(video.id).catch(() => null);
-        if (res?.status === 'ready' && res.url) {
-          mp4Url = res.url;
-          break;
+    let watermarkedUrl: string | undefined;
+    let directUrl: string | undefined;
+
+    // Ask backend to prepare MP4 (for Cloudflare Stream) + return watermarked download endpoint
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await api.getVideoDownloadUrl(video.id).catch(() => null);
+      if (res?.status === 'ready') {
+        if (res.watermarkedUrl) {
+          watermarkedUrl = api.resolveMediaUrl(res.watermarkedUrl);
         }
-        if (res?.status === 'inprogress' && attempt === 0) {
-          toast?.('Preparing MP4 video, please wait...');
-          await new Promise((r) => setTimeout(r, 3500));
-          continue;
+        if (res.url) {
+          directUrl = res.url;
         }
         break;
       }
+      if (res?.status === 'inprogress' && attempt === 0) {
+        toast?.('Preparing video download, please wait...');
+        await new Promise((r) => setTimeout(r, 3500));
+        continue;
+      }
+      break;
+    }
 
-      if (!mp4Url) {
-        // One last direct check in case MP4 is already enabled on Cloudflare
+    if (!isPhoto && mediaUrl.includes('.m3u8')) {
+      if (!watermarkedUrl && !directUrl) {
         const directCandidate = mediaUrl.replace(/\/manifest\/video\.m3u8.*$/, '/downloads/default.mp4');
         const head = await fetch(directCandidate, { method: 'HEAD' }).catch(() => null);
         if (head?.ok) {
-          mp4Url = directCandidate;
+          directUrl = directCandidate;
         }
       }
-
-      if (!mp4Url) {
+      if (!watermarkedUrl && !directUrl) {
         toast?.('Video download is still preparing. Please try again in a few seconds.');
         return;
       }
-      mediaUrl = mp4Url;
     }
 
     const ext = isPhoto ? 'jpg' : 'mp4';
     const filename = `laughhaus_${video.id}_${Date.now()}.${ext}`;
     const targetUri = `${FileSystem.cacheDirectory}${filename}`;
 
+    const candidateUrls = [watermarkedUrl, directUrl, mediaUrl].filter(
+      (u): u is string => Boolean(u && !u.includes('.m3u8'))
+    );
+
     let localUri = mediaUrl;
-    if (mediaUrl.startsWith('http')) {
-      toast?.(isPhoto ? 'Downloading photo...' : 'Downloading video...');
-      const downloadRes = await FileSystem.downloadAsync(mediaUrl, targetUri);
-      if (downloadRes.status < 200 || downloadRes.status >= 300) {
-        throw new Error('Could not download media file from server.');
+    let downloaded = false;
+    for (const candidate of candidateUrls) {
+      if (!candidate.startsWith('http')) {
+        localUri = candidate;
+        downloaded = true;
+        break;
       }
-      localUri = downloadRes.uri;
+      try {
+        toast?.(isPhoto ? 'Downloading photo...' : 'Downloading video...');
+        const downloadRes = await FileSystem.downloadAsync(candidate, targetUri);
+        if (downloadRes.status >= 200 && downloadRes.status < 300) {
+          localUri = downloadRes.uri;
+          downloaded = true;
+          break;
+        }
+      } catch (dlErr) {
+        console.warn('Download candidate failed, trying fallback:', dlErr);
+      }
+    }
+
+    if (!downloaded) {
+      throw new Error('Could not download media file from server.');
     }
 
     const { status } = await MediaLibrary.requestPermissionsAsync();

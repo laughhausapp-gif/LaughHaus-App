@@ -9,14 +9,16 @@ import {
   Platform,
   StatusBar,
   Linking,
+  Share,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
-import { ArrowLeft, Share2, Play, Grid, Globe, ExternalLink, Image as ImageIcon } from 'lucide-react-native';
+import { ArrowLeft, Share2, Play, Grid, Repeat2, Globe, ExternalLink, Image as ImageIcon } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import * as Clipboard from 'expo-clipboard';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { getUser } from '../../data/users';
@@ -51,6 +53,8 @@ export default function UserProfileScreen() {
     parseInt(String(fallbackUser.likes || '0'), 10) || 0
   );
   const [fetchedVideos, setFetchedVideos] = useState<any[]>([]);
+  const [repostedVideos, setRepostedVideos] = useState<any[]>([]);
+  const [profileTab, setProfileTab] = useState<'videos' | 'reposts'>('videos');
   const [loadingVideos, setLoadingVideos] = useState(false);
 
   // Fetch full live profile from backend (including bio, website, counts, isFollowing)
@@ -71,18 +75,19 @@ export default function UserProfileScreen() {
       });
   }, [id]);
 
-  // Fetch user's videos
+  // Fetch user's videos & reposted videos
   useEffect(() => {
     const targetId = liveUser?.id || id;
     if (!targetId) return;
     setLoadingVideos(true);
-    api.getUserVideos(targetId)
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setFetchedVideos(data);
-        }
+    Promise.all([
+      api.getUserVideos(targetId).catch(() => []),
+      api.getUserRepostedVideos(targetId).catch(() => []),
+    ])
+      .then(([vids, reposts]) => {
+        if (Array.isArray(vids)) setFetchedVideos(vids);
+        if (Array.isArray(reposts)) setRepostedVideos(reposts);
       })
-      .catch(() => {})
       .finally(() => setLoadingVideos(false));
   }, [liveUser?.id, id]);
 
@@ -106,6 +111,11 @@ export default function UserProfileScreen() {
         api.getUserVideos(targetId).then((data) => {
           if (Array.isArray(data)) {
             setFetchedVideos(data);
+          }
+        }),
+        api.getUserRepostedVideos(targetId).then((data) => {
+          if (Array.isArray(data)) {
+            setRepostedVideos(data);
           }
         }),
       ]);
@@ -175,7 +185,19 @@ export default function UserProfileScreen() {
           {displayUser.verified && <VerifiedBadge size={14} />}
         </View>
         <Pressable
-          onPress={() => toast('Profile link copied')}
+          onPress={async () => {
+            const profileUrl = `https://www.laughhaus.me/user/${encodeURIComponent(displayUser.username)}`;
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            await Clipboard.setStringAsync(profileUrl).catch(() => {});
+            try {
+              await Share.share({
+                message: `Check out @${displayUser.username} on LaughHaus: ${profileUrl}`,
+                url: profileUrl,
+              });
+            } catch {
+              toast('Profile link copied');
+            }
+          }}
           style={styles.backBtn}
           hitSlop={12}
         >
@@ -287,53 +309,90 @@ export default function UserProfileScreen() {
           )}
         </View>
 
-        {/* Tab & Grid */}
+        {/* Tabs: Videos & Reposts */}
         <View style={[styles.tabBar, { borderBottomColor: colors.line }]}>
-          <View style={[styles.tabItemActive, { borderBottomColor: colors.brand }]}>
-            <Grid size={20} color={colors.brand} />
-          </View>
+          <Pressable
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              setProfileTab('videos');
+            }}
+            style={[
+              styles.tabItemActive,
+              {
+                borderBottomColor: profileTab === 'videos' ? colors.brand : 'transparent',
+              },
+            ]}
+          >
+            <Grid size={20} color={profileTab === 'videos' ? colors.brand : colors.muted} />
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              setProfileTab('reposts');
+            }}
+            style={[
+              styles.tabItemActive,
+              {
+                borderBottomColor: profileTab === 'reposts' ? colors.brand : 'transparent',
+              },
+            ]}
+          >
+            <Repeat2 size={22} color={profileTab === 'reposts' ? colors.brand : colors.muted} />
+          </Pressable>
         </View>
 
-        {loadingVideos ? (
-          <View style={{ paddingVertical: 40, alignItems: 'center' }}>
-            <ActivityIndicator size="small" color={colors.brand} />
-          </View>
-        ) : fetchedVideos.length > 0 ? (
-          <View style={styles.gridContainer}>
-            {fetchedVideos.map((video) => (
-              <Pressable
-                key={video.id}
-                onPress={() =>
-                  router.push({
-                    pathname: '/video/[id]',
-                    params: { id: video.id, userId: liveUser?.id || id },
-                  } as any)
-                }
-                style={styles.gridCard}
-              >
-                <Image
-                  source={resolveAsset(video.poster || video.thumbnailUrl)}
-                  style={styles.gridImage}
-                  contentFit="cover"
-                />
-                <View style={styles.gridOverlay}>
-                  {video.kind === 'photo' ? (
-                    <ImageIcon size={11} color="#ffffff" />
-                  ) : (
-                    <Play size={11} color="#ffffff" fill="#ffffff" />
-                  )}
-                  <Text style={styles.gridViews}>{video.views || video.viewsCount || '0'}</Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        ) : (
-          <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 48, paddingHorizontal: 32 }}>
-            <Text style={{ color: colors.muted, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>
-              No videos posted yet
-            </Text>
-          </View>
-        )}
+        {(() => {
+          const displayedVideos = profileTab === 'videos' ? fetchedVideos : repostedVideos;
+          if (loadingVideos && displayedVideos.length === 0) {
+            return (
+              <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={colors.brand} />
+              </View>
+            );
+          }
+          if (displayedVideos.length > 0) {
+            return (
+              <View style={styles.gridContainer}>
+                {displayedVideos.map((video) => (
+                  <Pressable
+                    key={video.id}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/video/[id]',
+                        params: {
+                          id: video.id,
+                          userId: profileTab === 'videos' ? (liveUser?.id || id) : (video.userId || video.user?.id || ''),
+                        },
+                      } as any)
+                    }
+                    style={styles.gridCard}
+                  >
+                    <Image
+                      source={resolveAsset(video.poster || video.thumbnailUrl)}
+                      style={styles.gridImage}
+                      contentFit="cover"
+                    />
+                    <View style={styles.gridOverlay}>
+                      {video.kind === 'photo' ? (
+                        <ImageIcon size={11} color="#ffffff" />
+                      ) : (
+                        <Play size={11} color="#ffffff" fill="#ffffff" />
+                      )}
+                      <Text style={styles.gridViews}>{video.views || video.viewsCount || '0'}</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            );
+          }
+          return (
+            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 48, paddingHorizontal: 32 }}>
+              <Text style={{ color: colors.muted, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>
+                {profileTab === 'videos' ? 'No videos posted yet' : 'No reposted videos yet'}
+              </Text>
+            </View>
+          );
+        })()}
       </ScrollView>
     </SafeAreaView>
   );

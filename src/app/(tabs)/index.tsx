@@ -38,7 +38,7 @@ const FEED_TABS = ['For You', 'Following'] as const;
 type FeedTab = (typeof FEED_TABS)[number];
 
 export default function HomeScreen() {
-  const { guard, user: authUser } = useApp();
+  const { guard, user: authUser, homeRefreshCount } = useApp();
   const { prefs } = usePreferences();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -49,6 +49,8 @@ export default function HomeScreen() {
   const [activeTab, setActiveTab] = useState<FeedTab>('For You');
   const [activeIndex, setActiveIndex] = useState(0);
   const [feedHeight, setFeedHeight] = useState(WINDOW_HEIGHT - 80);
+  const flatListRef = useRef<FlatList<Video>>(null);
+  const lastHomeRefreshRef = useRef<number>(homeRefreshCount);
 
   // Sheets state
   const [activeVideo, setActiveVideo] = useState<Video | null>(null);
@@ -117,7 +119,15 @@ export default function HomeScreen() {
         interests: tabKey === 'for_you' ? prefs.interests : undefined,
       });
       if (res?.data && res.data.length > 0) {
-        const formatted = filterAndFormatFeed(res.data);
+        let formatted = filterAndFormatFeed(res.data);
+        // When user explicitly refreshes (pull-to-refresh or Home tab tap), reshuffle so they immediately see fresh order
+        if (rotateSeed && formatted.length > 1) {
+          formatted = [...formatted];
+          for (let i = formatted.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [formatted[i], formatted[j]] = [formatted[j], formatted[i]];
+          }
+        }
         setLiveVideos(formatted);
         hasMoreRef.current = Boolean(res.hasMore);
         if (formatted[0]) {
@@ -209,11 +219,21 @@ export default function HomeScreen() {
     }
   }, [completedUploadsCount, loadFeed, loadStories]);
 
-  const onRefresh = async () => {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([loadFeed(true), loadStories()]);
+    setActiveIndex(0);
+    flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
     setRefreshing(false);
-  };
+  }, [loadFeed, loadStories]);
+
+  // Tapping Home tab refreshes & reshuffles the feed and scrolls back to top
+  React.useEffect(() => {
+    if (homeRefreshCount > lastHomeRefreshRef.current) {
+      lastHomeRefreshRef.current = homeRefreshCount;
+      onRefresh();
+    }
+  }, [homeRefreshCount, onRefresh]);
 
   const feedList = liveVideos;
   const recordedViewsRef = useRef<Set<string>>(new Set());
@@ -264,6 +284,7 @@ export default function HomeScreen() {
 
       {/* Vertical Video Paging Feed */}
       <FlatList
+        ref={flatListRef}
         data={feedList}
         keyExtractor={(item, index) => `${item.id}-${index}`}
         pagingEnabled

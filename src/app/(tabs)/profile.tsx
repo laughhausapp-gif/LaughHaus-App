@@ -33,6 +33,7 @@ import {
   FileText,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import * as Clipboard from 'expo-clipboard';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { BottomSheet } from '../../components/ui/BottomSheet';
@@ -281,8 +282,9 @@ export default function ProfileScreen() {
   }, [profileTab, userVideos, repostedVideos, likedVideos, savedVideos]);
 
   const handleShare = async () => {
+    setShareSheetOpen(false);
     try {
-      const shareUrl = `https://laughhaus.me/@${handle}`;
+      const shareUrl = `https://www.laughhaus.me/user/${encodeURIComponent(handle)}`;
       await Share.share({
         message: `Check out @${handle} on LaughHaus: ${shareUrl}`,
         url: shareUrl,
@@ -292,7 +294,9 @@ export default function ProfileScreen() {
     }
   };
 
-  const copyProfileLink = () => {
+  const copyProfileLink = async () => {
+    const shareUrl = `https://www.laughhaus.me/user/${encodeURIComponent(handle)}`;
+    await Clipboard.setStringAsync(shareUrl);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     setShareSheetOpen(false);
     toast('Profile link copied to clipboard');

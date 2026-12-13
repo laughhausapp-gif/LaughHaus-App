@@ -11,7 +11,7 @@ import { useApp } from '../../contexts/AppContext';
 export default function TabLayout() {
   const { colors, isDark } = useTheme();
   const { t } = usePreferences();
-  const { unreadCount } = useApp();
+  const { unreadCount, triggerHomeRefresh } = useApp();
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 8);
   const tabBarHeight = 58 + bottomInset;
@@ -45,6 +45,7 @@ export default function TabLayout() {
         listeners={{
           tabPress: () => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            triggerHomeRefresh();
           },
         }}
       />

@@ -48,6 +48,7 @@ interface FeedVideoProps {
   isActive: boolean;
   shouldPreload?: boolean;
   itemHeight?: number;
+  bottomInset?: number;
   isMuted?: boolean;
   onComments: () => void;
   onShare: () => void;
@@ -60,6 +61,7 @@ export function FeedVideo({
   isActive,
   shouldPreload,
   itemHeight,
+  bottomInset = 0,
   isMuted = false,
   onComments,
   onShare,
@@ -690,7 +692,7 @@ export function FeedVideo({
       </View>
 
       {/* Right Action Rail */}
-      <View style={styles.actionRail}>
+      <View style={[styles.actionRail, bottomInset > 0 && { bottom: 20 + bottomInset }]}>
         {/* Creator Avatar with '+' follow badge */}
         <View style={styles.avatarWrap}>
           <Pressable onPress={handleOpenCreator} style={styles.avatarBorder}>
@@ -777,7 +779,7 @@ export function FeedVideo({
       </View>
 
       {/* Bottom Metadata (Creator, Caption, Tags, Sound) */}
-      <View style={styles.bottomMeta}>
+      <View style={[styles.bottomMeta, bottomInset > 0 && { bottom: 16 + bottomInset }]}>
         {/* Creator Username Row */}
         <Pressable onPress={handleOpenCreator} style={styles.creatorRow}>
           <Text style={styles.creatorUsername}>@{creator.username}</Text>
@@ -821,7 +823,7 @@ export function FeedVideo({
 
       {/* Scrubbing Timestamp Pill (#15) */}
       {!isPhoto && isScrubbing && (
-        <View style={styles.scrubTimePill} pointerEvents="none">
+        <View style={[styles.scrubTimePill, bottomInset > 0 && { bottom: 42 + bottomInset }]} pointerEvents="none">
           <Text style={styles.scrubTimeText}>
             {formatTime(currentSec)} / {formatTime(durationSec)}
           </Text>
@@ -831,7 +833,7 @@ export function FeedVideo({
       {/* Interactive Timeline Seek Bar (#15) */}
       {!isPhoto && (
         <View
-          style={styles.seekTouchArea}
+          style={[styles.seekTouchArea, bottomInset > 0 && { bottom: bottomInset }]}
           {...seekPanResponder.panHandlers}
         >
           <View style={[styles.progressBarBackground, isScrubbing && styles.progressBarActive]}>
@@ -850,6 +852,22 @@ export function FeedVideo({
             />
           </View>
         </View>
+      )}
+
+      {/* System Bottom Navigation Bar Scrim for full-screen routes (e.g. /video/[id]) */}
+      {bottomInset > 0 && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: bottomInset,
+            backgroundColor: '#000000',
+            zIndex: 30,
+          }}
+        />
       )}
     </View>
   );
