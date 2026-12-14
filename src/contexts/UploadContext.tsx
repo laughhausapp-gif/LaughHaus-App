@@ -4,8 +4,10 @@ import React, {
   useState,
   useRef,
   useCallback,
+  useEffect,
   ReactNode,
 } from 'react';
+import { AppState } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as FileSystem from 'expo-file-system/legacy';
 import { api, ensureReadableLocalFile, compressVideoForUpload } from '../services/api/client';
@@ -39,6 +41,7 @@ interface UploadContextValue {
   activeTask: ActiveUploadTask | null;
   tasks: ActiveUploadTask[];
   completedUploadsCount: number;
+  lastCompletedVideoId: string | null;
   preUploadVideo: (src: string) => void;
   startUpload: (params: {
     media: { src: string; kind: 'video' | 'photo'; edit?: any };
@@ -59,9 +62,16 @@ const UploadContext = createContext<UploadContextValue | null>(null);
 export function UploadProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<ActiveUploadTask[]>([]);
   const [completedUploadsCount, setCompletedUploadsCount] = useState(0);
+  const [lastCompletedVideoId, setLastCompletedVideoId] = useState<string | null>(null);
 
   // Keep a ref of cancelled task IDs to prevent publishing if cancelled in-flight
   const cancelledIdsRef = useRef<Set<string>>(new Set());
+  // Keep resumable checkpoints per task (already compressed file & already uploaded Cloudflare videoId)
+  const checkpointsRef = useRef<
+    Map<string, { compressedSrc?: string; cfResult?: { videoId: string; streamId: string } }>
+  >(new Map());
+  // Keep auto-dismiss timers so tapping Retry cancels any pending dismissal
+  const dismissTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // Pre-upload cache: starts compressing & uploading while user types caption on /post
   const preUploadRef = useRef<{
@@ -97,6 +107,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const dismissTask = useCallback((id?: string) => {
+    if (id && dismissTimersRef.current.has(id)) {
+      clearTimeout(dismissTimersRef.current.get(id)!);
+      dismissTimersRef.current.delete(id);
+    }
+    if (id) checkpointsRef.current.delete(id);
     setTasks((prev) => {
       if (!id) return prev.slice(1);
       return prev.filter((t) => t.id !== id);
@@ -153,10 +168,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           ...(task.location ? { location: task.location } : {}),
         };
 
-        let cfResult: { videoId: string; streamId: string } | null = null;
+        let cfResult: { videoId: string; streamId: string } | null =
+          checkpointsRef.current.get(task.id)?.cfResult || null;
+        let publishedVideoId: string | null = cfResult?.videoId || null;
 
         // Check if pre-upload for this exact video is already running or finished!
-        if (preUploadRef.current && preUploadRef.current.src === task.media.src) {
+        if (!cfResult && preUploadRef.current && preUploadRef.current.src === task.media.src) {
           updateTask(task.id, {
             progress: 70,
             statusText: 'Finishing background upload...',
@@ -165,23 +182,35 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           preUploadRef.current = null;
           if (preResult) {
             cfResult = preResult;
+            publishedVideoId = preResult.videoId;
+            checkpointsRef.current.set(task.id, {
+              ...checkpointsRef.current.get(task.id),
+              cfResult: preResult,
+            });
           }
         }
 
         if (!cfResult) {
-          // Compress video client-side first (70-85% smaller -> 4-6x faster upload)
-          updateTask(task.id, {
-            progress: 12,
-            statusText: 'Optimizing video for fast upload...',
-          });
-          const compressedSrc = await compressVideoForUpload(safeMediaSrc, (compPct) => {
-            if (cancelledIdsRef.current.has(task.id)) return;
-            const scaled = 12 + Math.round(compPct * 0.18); // 12% -> 30%
+          // Resume from already-compressed file if available from a previous attempt
+          let compressedSrc = checkpointsRef.current.get(task.id)?.compressedSrc;
+          if (!compressedSrc) {
             updateTask(task.id, {
-              progress: scaled,
-              statusText: `Optimizing video (${compPct}%)...`,
+              progress: 12,
+              statusText: 'Optimizing video for fast upload...',
             });
-          });
+            compressedSrc = await compressVideoForUpload(safeMediaSrc, (compPct) => {
+              if (cancelledIdsRef.current.has(task.id)) return;
+              const scaled = 12 + Math.round(compPct * 0.18); // 12% -> 30%
+              updateTask(task.id, {
+                progress: scaled,
+                statusText: `Optimizing video (${compPct}%)...`,
+              });
+            });
+            checkpointsRef.current.set(task.id, {
+              ...checkpointsRef.current.get(task.id),
+              compressedSrc,
+            });
+          }
 
           if (cancelledIdsRef.current.has(task.id)) return;
 
@@ -190,22 +219,42 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             statusText: 'Uploading video...',
           });
 
-          try {
-            cfResult = await api.uploadVideoToCloudflare(compressedSrc, (pct) => {
-              if (cancelledIdsRef.current.has(task.id)) return;
-              const scaled = 30 + Math.round(pct * 0.62); // 30% -> 92%
-              updateTask(task.id, {
-                progress: Math.min(92, scaled),
-                statusText: pct >= 90 ? 'Finalizing video...' : `Uploading (${pct}%)`,
+          // Try Cloudflare direct upload with 1 automatic silent retry on transient network drop
+          let cfSuccess = false;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              cfResult = await api.uploadVideoToCloudflare(compressedSrc, (pct) => {
+                if (cancelledIdsRef.current.has(task.id)) return;
+                const scaled = 30 + Math.round(pct * 0.62); // 30% -> 92%
+                updateTask(task.id, {
+                  progress: Math.min(92, scaled),
+                  statusText: pct >= 90 ? 'Finalizing video...' : `Uploading (${pct}%)`,
+                });
               });
-            });
-          } catch (cfErr) {
-            console.warn('Direct Cloudflare upload failed, fallback to server upload:', cfErr);
+              if (cfResult) {
+                publishedVideoId = cfResult.videoId;
+                checkpointsRef.current.set(task.id, {
+                  ...checkpointsRef.current.get(task.id),
+                  cfResult,
+                });
+                cfSuccess = true;
+                break;
+              }
+            } catch (cfErr) {
+              console.warn(`Cloudflare upload attempt ${attempt + 1} failed:`, cfErr);
+              if (attempt === 0 && !cancelledIdsRef.current.has(task.id)) {
+                updateTask(task.id, { statusText: 'Reconnecting upload...' });
+                await new Promise((r) => setTimeout(r, 2000));
+              }
+            }
+          }
+
+          if (!cfSuccess) {
             updateTask(task.id, {
               progress: 55,
-              statusText: 'Uploading video...',
+              statusText: 'Uploading via backup server...',
             });
-            await api.uploadMediaFile(compressedSrc, 'video', {
+            const fallbackRes = await api.uploadMediaFile(compressedSrc, 'video', {
               caption: task.caption,
               destination: task.destination,
               tags,
@@ -217,6 +266,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
               allowDuet: task.permissions['Allow Duet'],
               allowStitch: task.permissions['Allow Stitch'],
             });
+            publishedVideoId = fallbackRes?.id || fallbackRes?.video?.id || null;
             cfResult = null;
           }
         }
@@ -269,6 +319,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             });
           }
         }
+
+        if (publishedVideoId) {
+          setLastCompletedVideoId(publishedVideoId);
+        }
       } else {
         // Photo upload directly to backend
         updateTask(task.id, {
@@ -285,7 +339,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           ...(task.location ? { location: task.location } : {}),
         };
 
-        await api.uploadMediaFile(safeMediaSrc, 'photo', {
+        const photoRes = await api.uploadMediaFile(safeMediaSrc, 'photo', {
           caption: task.caption,
           destination: task.destination,
           tags,
@@ -296,11 +350,16 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           allowDuet: task.permissions['Allow Duet'],
           allowStitch: task.permissions['Allow Stitch'],
         });
+        const photoId = photoRes?.id || photoRes?.video?.id || null;
+        if (photoId) {
+          setLastCompletedVideoId(photoId);
+        }
       }
 
       if (cancelledIdsRef.current.has(task.id)) return;
 
-      // Mark completed
+      // Mark completed & clean up checkpoint
+      checkpointsRef.current.delete(task.id);
       updateTask(task.id, {
         progress: 100,
         status: 'completed',
@@ -311,24 +370,34 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 
       // Automatically dismiss the success pill after 3.5 seconds
-      setTimeout(() => {
+      const successTimer = setTimeout(() => {
         dismissTask(task.id);
       }, 3500);
+      dismissTimersRef.current.set(task.id, successTimer);
     } catch (err: any) {
       if (cancelledIdsRef.current.has(task.id)) return;
       console.warn('Background upload failed:', err?.message || err);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
 
+      const friendlyError =
+        err?.message?.toLowerCase().includes('network') || err?.message?.toLowerCase().includes('timed out')
+          ? 'Connection interrupted. Tap Retry to resume.'
+          : err?.message || 'Upload failed. Tap Retry to resume.';
+
       updateTask(task.id, {
         status: 'failed',
-        statusText: 'Upload failed',
-        error: err?.message || 'Upload failed. Tap to retry.',
+        statusText: 'Upload paused',
+        error: friendlyError,
       });
 
-      // #22: Auto-dismiss transient error banner after 7 seconds so it never blocks the UI forever
-      setTimeout(() => {
+      // Keep failed banner visible for 20s so user has plenty of time to tap Retry
+      if (dismissTimersRef.current.has(task.id)) {
+        clearTimeout(dismissTimersRef.current.get(task.id)!);
+      }
+      const errTimer = setTimeout(() => {
         dismissTask(task.id);
-      }, 7000);
+      }, 20000);
+      dismissTimersRef.current.set(task.id, errTimer);
     }
   }, [updateTask, dismissTask]);
 
@@ -375,13 +444,18 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       const target = id ? tasks.find((t) => t.id === id) : activeTask;
       if (!target) return;
 
-      // Clear any prior cancel flag
+      // Clear any pending auto-dismiss timer and prior cancel flag
+      if (dismissTimersRef.current.has(target.id)) {
+        clearTimeout(dismissTimersRef.current.get(target.id)!);
+        dismissTimersRef.current.delete(target.id);
+      }
       cancelledIdsRef.current.delete(target.id);
 
+      const hasCheckpoint = Boolean(checkpointsRef.current.get(target.id)?.cfResult);
       updateTask(target.id, {
-        progress: 10,
+        progress: hasCheckpoint ? 92 : 25,
         status: 'uploading',
-        statusText: 'Retrying upload...',
+        statusText: hasCheckpoint ? 'Resuming publish...' : 'Resuming upload...',
         error: undefined,
       });
 
@@ -390,12 +464,30 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     [tasks, activeTask, updateTask, executeUpload]
   );
 
+  // Auto-resume any upload interrupted by OS backgrounding when returning to foreground
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        const pausedTask = tasksRef.current.find(
+          (t) => t.status === 'failed' && t.error?.toLowerCase().includes('connection interrupted')
+        );
+        if (pausedTask) {
+          retryUpload(pausedTask.id);
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [retryUpload]);
+
   return (
     <UploadContext.Provider
       value={{
         activeTask,
         tasks,
         completedUploadsCount,
+        lastCompletedVideoId,
         preUploadVideo,
         startUpload,
         retryUpload,

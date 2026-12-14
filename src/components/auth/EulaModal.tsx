@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, ScrollView, Pressable, Modal, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShieldCheck, X } from 'lucide-react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 
@@ -11,6 +12,7 @@ interface EulaModalProps {
 
 export function EulaModal({ visible, onClose, onAccept }: EulaModalProps) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -65,7 +67,7 @@ export function EulaModal({ visible, onClose, onAccept }: EulaModalProps) {
             </Text>
           </ScrollView>
 
-          <View style={[styles.footer, { borderTopColor: colors.line }]}>
+          <View style={[styles.footer, { borderTopColor: colors.line, paddingBottom: Math.max(insets.bottom, 14) }]}>
             {onAccept ? (
               <Pressable
                 onPress={() => {

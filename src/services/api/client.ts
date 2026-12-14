@@ -696,8 +696,8 @@ export class ApiClient {
     }
 
     const targets = [
-      'https://laughhausnew-backend-production.up.railway.app/videos/upload',
       `${this.baseUrl}/videos/upload`,
+      'https://laughhausnew-backend-production.up.railway.app/videos/upload',
     ];
 
     let lastError: any = null;
@@ -706,7 +706,7 @@ export class ApiClient {
       try {
         let uploadedResult: any = null;
 
-        // 1. Try FileSystem.uploadAsync for native background file upload
+        // 1. Try FileSystem.uploadAsync with BACKGROUND session so uploads continue even if app is minimized
         if (
           uploadUri.startsWith('file://') ||
           uploadUri.startsWith('content://')
@@ -718,6 +718,7 @@ export class ApiClient {
               {
                 httpMethod: 'POST',
                 uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+                sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
                 fieldName: 'file',
                 headers,
                 parameters,
@@ -859,8 +860,8 @@ export class ApiClient {
 
     onProgress?.(25);
 
-    // 3. Fast native disk-streaming upload to Cloudflare Stream via FileSystem.createUploadTask
-    //    (Uses native NSURLSession/OkHttp with real progress, much faster & lower memory than JS XHR)
+    // 3. Fast native background disk-streaming upload to Cloudflare Stream via FileSystem.createUploadTask
+    //    (Uses native background NSURLSession / OkHttp so uploads continue even when the app is minimized)
     if (Platform.OS !== 'web' && (uploadUri.startsWith('file://') || uploadUri.startsWith('content://'))) {
       try {
         const uploadTask = FileSystem.createUploadTask(
@@ -869,6 +870,7 @@ export class ApiClient {
           {
             httpMethod: 'POST',
             uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+            sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
             fieldName: 'file',
           },
           (data) => {

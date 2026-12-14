@@ -20,8 +20,6 @@ import {
   Image as ImageIcon,
   Play,
   Pause,
-  Phone,
-  Video as VideoIcon,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
@@ -253,14 +251,7 @@ export default function ChatScreen() {
           </View>
         </Pressable>
 
-        <View style={styles.headerActions}>
-          <Pressable onPress={() => toast('Coming soon')} style={styles.actionBtn}>
-            <Phone size={20} color={colors.ink} />
-          </Pressable>
-          <Pressable onPress={() => toast('Coming soon')} style={styles.actionBtn}>
-            <VideoIcon size={20} color={colors.ink} />
-          </Pressable>
-        </View>
+        <View style={{ width: 32 }} />
       </View>
 
       <KeyboardAvoidingView

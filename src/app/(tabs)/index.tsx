@@ -206,7 +206,7 @@ export default function HomeScreen() {
     }
   }, []);
 
-  const { completedUploadsCount } = useUpload();
+  const { completedUploadsCount, lastCompletedVideoId } = useUpload();
   const lastCompletedRef = useRef(completedUploadsCount);
 
   React.useEffect(() => {
@@ -217,10 +217,27 @@ export default function HomeScreen() {
   React.useEffect(() => {
     if (completedUploadsCount > lastCompletedRef.current) {
       lastCompletedRef.current = completedUploadsCount;
-      loadFeed();
-      loadStories();
+      (async () => {
+        await Promise.all([loadFeed(), loadStories()]);
+        if (lastCompletedVideoId) {
+          try {
+            const uploadedRaw = await api.getVideoById(lastCompletedVideoId).catch(() => null);
+            if (uploadedRaw) {
+              if (uploadedRaw.user) registerUser(formatBackendUser(uploadedRaw.user));
+              const formattedNew = formatBackendVideo(uploadedRaw);
+              setLiveVideos((prev) => [
+                formattedNew,
+                ...prev.filter((v) => v.id !== formattedNew.id),
+              ]);
+              setActiveVideo(formattedNew);
+            }
+          } catch {}
+        }
+        setActiveIndex(0);
+        flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      })();
     }
-  }, [completedUploadsCount, loadFeed, loadStories]);
+  }, [completedUploadsCount, lastCompletedVideoId, loadFeed, loadStories]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

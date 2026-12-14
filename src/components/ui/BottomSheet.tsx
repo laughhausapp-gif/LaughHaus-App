@@ -9,6 +9,7 @@ import {
   Platform,
   KeyboardAvoidingView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 
@@ -36,6 +37,8 @@ export function BottomSheet({
   backdropOpacity = 0.55,
 }: BottomSheetProps) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 28 : 16);
 
   return (
     <Modal
@@ -62,6 +65,7 @@ export function BottomSheet({
               minHeight: height ? height : undefined,
               maxHeight,
               borderTopColor: colors.line,
+              paddingBottom: bottomInset,
             },
           ]}
         >
