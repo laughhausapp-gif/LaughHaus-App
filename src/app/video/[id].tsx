@@ -229,6 +229,15 @@ export default function VideoDetailScreen() {
                 router.back();
               }
             }}
+            onBlockUser={(blockedUserId) => {
+              setVideosList((prev) => {
+                const remaining = prev.filter((v) => v.userId !== blockedUserId);
+                if (remaining.length === 0) {
+                  router.back();
+                }
+                return remaining;
+              });
+            }}
           />
         </>
       )}

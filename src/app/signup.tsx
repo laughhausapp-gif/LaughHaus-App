@@ -29,7 +29,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
-import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
+import { EulaModal } from '../components/auth/EulaModal';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -82,6 +82,8 @@ export default function SignUpScreen() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [agreedToEula, setAgreedToEula] = useState(false);
+  const [eulaOpen, setEulaOpen] = useState(false);
   const [usernameStatus, setUsernameStatus] = useState<'checking' | 'available' | 'taken' | null>(null);
   const [usernameMessage, setUsernameMessage] = useState<string | null>(null);
 
@@ -197,12 +199,18 @@ export default function SignUpScreen() {
       setError('Select your country.');
       return;
     }
-    if (mobile.replace(/\D/g, '').length < 7) {
-      setError('Enter a valid mobile number.');
+    // Phone number is optional (Apple Guideline 5.1.1(v)) — only validate if user entered one
+    const digitsOnly = mobile.replace(/\D/g, '');
+    if (digitsOnly.length > 0 && digitsOnly.length < 7) {
+      setError('Enter a valid mobile number or leave it blank.');
       return;
     }
     if (password.length < 6) {
       setError('Use a password with at least 6 characters.');
+      return;
+    }
+    if (!agreedToEula) {
+      setError('Please agree to the Terms of Use & EULA to create an account.');
       return;
     }
 
@@ -597,7 +605,7 @@ export default function SignUpScreen() {
                   </Text>
                   <View style={[styles.phoneDivider, { backgroundColor: colors.line }]} />
                   <TextInput
-                    placeholder="Mobile number"
+                    placeholder="Mobile number (optional)"
                     placeholderTextColor={colors.muted}
                     value={mobile}
                     onChangeText={(val) => {
@@ -645,6 +653,41 @@ export default function SignUpScreen() {
                   </Pressable>
                 </View>
 
+                {/* Required EULA & Terms Agreement Checkbox (Apple Guideline 1.2) */}
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 4, marginBottom: 4 }}>
+                  <Pressable
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                      setAgreedToEula((prev) => !prev);
+                      if (error) setError(null);
+                    }}
+                    hitSlop={8}
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 6,
+                      borderWidth: 1.6,
+                      borderColor: agreedToEula ? colors.brand : colors.line,
+                      backgroundColor: agreedToEula ? colors.brand : 'transparent',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginTop: 1,
+                    }}
+                  >
+                    {agreedToEula && <Check size={14} color="#ffffff" strokeWidth={3} />}
+                  </Pressable>
+                  <Text style={{ flex: 1, color: colors.muted, fontSize: 12.5, lineHeight: 18 }}>
+                    I agree to the{' '}
+                    <Text
+                      onPress={() => setEulaOpen(true)}
+                      style={{ color: colors.brand, fontWeight: '700', textDecorationLine: 'underline' }}
+                    >
+                      Terms of Use & EULA
+                    </Text>{' '}
+                    (zero tolerance for objectionable content or abusive users).
+                  </Text>
+                </View>
+
                 {/* Error or Hint */}
                 <View style={styles.hintContainer}>
                   {error ? (
@@ -680,21 +723,6 @@ export default function SignUpScreen() {
                   )}
                 </Pressable>
               </View>
-
-              {/* Divider & Android Google Sign-Up */}
-              {Platform.OS === 'android' && (
-                <>
-                  <View style={styles.dividerRow}>
-                    <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-                    <Text style={[styles.dividerText, { color: colors.muted }]}>or continue with</Text>
-                    <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-                  </View>
-
-                  <View style={{ marginBottom: 16 }}>
-                    <GoogleSignInButton label="Sign up with Google" onError={setError} />
-                  </View>
-                </>
-              )}
 
               {/* Already have an account? Sign in */}
               <View style={styles.footerRow}>
@@ -814,6 +842,15 @@ export default function SignUpScreen() {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <EulaModal
+        visible={eulaOpen}
+        onClose={() => setEulaOpen(false)}
+        onAccept={() => {
+          setAgreedToEula(true);
+          if (error) setError(null);
+        }}
+      />
     </SafeAreaView>
   );
 }

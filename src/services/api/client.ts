@@ -414,6 +414,28 @@ export class ApiClient {
     });
   }
 
+  public async reportContent(data: {
+    videoId?: string;
+    commentId?: string;
+    targetUserId?: string;
+    reason?: string;
+  }): Promise<{ reported: boolean; reportId?: string }> {
+    return this.request('/moderation/report', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  public async blockUser(
+    targetUserId: string,
+    reason?: string,
+  ): Promise<{ blocked: boolean; blockedUserId: string }> {
+    return this.request('/moderation/block', {
+      method: 'POST',
+      body: JSON.stringify({ targetUserId, reason }),
+    });
+  }
+
   public async googleAuth(data: {
     accessToken?: string;
     idToken?: string;

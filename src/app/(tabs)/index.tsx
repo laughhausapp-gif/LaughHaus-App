@@ -29,6 +29,7 @@ import { useUpload } from '../../contexts/UploadContext';
 import { currentUser, registerUser, users } from '../../data/users';
 import { formatBackendVideo } from '../../data/videos';
 import { api } from '../../services/api/client';
+import { userInteractions } from '../../data/userInteractions';
 import { Video } from '../../types';
 
 const { height: WINDOW_HEIGHT } = Dimensions.get('window');
@@ -99,7 +100,9 @@ export default function HomeScreen() {
         v.id !== 'v2' &&
         v.id !== 'v3' &&
         v.user?.username !== 'amarabell' &&
-        v.user?.username !== 'marcus_comedy'
+        v.user?.username !== 'marcus_comedy' &&
+        !userInteractions.reportedVideos.has(v.id) &&
+        !userInteractions.blockedUsers.has(v.userId || v.user?.id || '')
     );
     return validData.map(formatBackendVideo);
   }, []);

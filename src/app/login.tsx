@@ -24,8 +24,8 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { resolveAsset } from '../data/assets';
-import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
 import { OtpCodeInput } from '../components/auth/OtpCodeInput';
+import { EulaModal } from '../components/auth/EulaModal';
 import { useTheme } from '../contexts/ThemeContext';
 import { useApp } from '../contexts/AppContext';
 import { api } from '../services/api/client';
@@ -49,6 +49,7 @@ export default function LoginScreen() {
   const [twoFactorMaskedEmail, setTwoFactorMaskedEmail] = useState<string>('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [resending2FA, setResending2FA] = useState(false);
+  const [eulaOpen, setEulaOpen] = useState(false);
 
   const handleSubmit = async () => {
     setError(null);
@@ -372,20 +373,18 @@ export default function LoginScreen() {
               )}
             </View>
 
-            {/* Divider & Android Google Sign-In */}
-            {Platform.OS === 'android' && (
-              <>
-                <View style={styles.dividerRow}>
-                  <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-                  <Text style={[styles.dividerText, { color: colors.muted }]}>or continue with</Text>
-                  <View style={[styles.dividerLine, { backgroundColor: colors.line }]} />
-                </View>
-
-                <View style={{ marginBottom: 16 }}>
-                  <GoogleSignInButton label="Continue with Google" onError={setError} />
-                </View>
-              </>
-            )}
+            {/* Terms of Use & EULA Notice (Apple Guideline 1.2) */}
+            <Pressable
+              onPress={() => setEulaOpen(true)}
+              style={{ marginTop: 14, marginBottom: 8, alignItems: 'center' }}
+            >
+              <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center', lineHeight: 18 }}>
+                By signing in, you agree to the LaughHaus{' '}
+                <Text style={{ color: colors.brand, fontWeight: '700', textDecorationLine: 'underline' }}>
+                  Terms of Use & EULA
+                </Text>
+              </Text>
+            </Pressable>
 
             {/* Footer: New to LaughHaus? Create account */}
             <View style={styles.footerRow}>
@@ -402,6 +401,8 @@ export default function LoginScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <EulaModal visible={eulaOpen} onClose={() => setEulaOpen(false)} />
     </View>
   );
 }

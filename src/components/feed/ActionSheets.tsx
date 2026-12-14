@@ -637,8 +637,15 @@ export function MoreSheet({
     if (video?.id) {
       recordReportedVideo(video.id);
       onReport?.(video.id);
+      api
+        .reportContent({
+          videoId: video.id,
+          targetUserId: video.userId,
+          reason,
+        })
+        .catch(() => {});
     }
-    toast('Thank you for reporting. We will review this video.');
+    toast('Reported. Our team has been notified and will review within 24 hours.');
   };
 
   const handleMute = () => {
@@ -652,7 +659,7 @@ export function MoreSheet({
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     Alert.alert(
       'Block User',
-      'Are you sure you want to block this user? You will no longer see their videos.',
+      'Blocking this user will immediately remove all of their content from your feed and notify our moderation team.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -663,8 +670,9 @@ export function MoreSheet({
             if (video?.userId) {
               recordBlockedUser(video.userId);
               onBlockUser?.(video.userId);
+              api.blockUser(video.userId, 'Blocked from video feed').catch(() => {});
             }
-            toast('User blocked');
+            toast('User blocked. Their content has been removed and our team notified.');
           },
         },
       ]

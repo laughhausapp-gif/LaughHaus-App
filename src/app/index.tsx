@@ -20,7 +20,7 @@ import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { resolveAsset } from '../data/assets';
-import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
+import { EulaModal } from '../components/auth/EulaModal';
 import { TAGLINE } from '../data/brand';
 import { languages, languageName } from '../data/i18n';
 import { api } from '../services/api/client';
@@ -38,6 +38,7 @@ export default function SplashScreen() {
   const { prefs, setLanguage } = usePreferences();
   const [checking, setChecking] = useState(true);
   const [langModalOpen, setLangModalOpen] = useState(false);
+  const [eulaOpen, setEulaOpen] = useState(false);
   const posterOpacity = useRef(new Animated.Value(1)).current;
 
   const player = useVideoPlayer(ONBOARDING_VIDEO, (p) => {
@@ -270,9 +271,6 @@ export default function SplashScreen() {
               <Text style={styles.btnText}>Sign Up</Text>
             </Pressable>
 
-            {/* Android Google Sign-In */}
-            <GoogleSignInButton label="Continue with Google" />
-
             {/* Login */}
             <Pressable
               onPress={handleLogin}
@@ -296,9 +294,21 @@ export default function SplashScreen() {
             >
               <Text style={styles.btnText}>Continue as Guest</Text>
             </Pressable>
+
+            {/* EULA & Terms Agreement Notice (Apple Guideline 1.2) */}
+            <Pressable onPress={() => setEulaOpen(true)} style={{ paddingTop: 6, alignItems: 'center' }}>
+              <Text style={{ color: 'rgba(255,255,255,0.78)', fontSize: 12, textAlign: 'center', lineHeight: 17 }}>
+                By continuing, you agree to LaughHaus{' '}
+                <Text style={{ color: '#ffffff', fontWeight: '700', textDecorationLine: 'underline' }}>
+                  Terms of Use & EULA
+                </Text>
+              </Text>
+            </Pressable>
           </View>
         </View>
       </SafeAreaView>
+
+      <EulaModal visible={eulaOpen} onClose={() => setEulaOpen(false)} />
 
       {/* Language Picker Modal (#4) */}
       <Modal

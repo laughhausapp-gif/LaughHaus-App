@@ -10,15 +10,17 @@ import {
   StatusBar,
   Linking,
   Share,
+  Alert,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
-import { ArrowLeft, Share2, Play, Grid, Repeat2, Globe, ExternalLink, Image as ImageIcon } from 'lucide-react-native';
+import { ArrowLeft, Share2, Play, Grid, Repeat2, Globe, ExternalLink, Image as ImageIcon, ShieldAlert } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
+import { recordBlockedUser } from '../../data/userInteractions';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { getUser } from '../../data/users';
@@ -184,25 +186,68 @@ export default function UserProfileScreen() {
           <Text style={[styles.headerUsername, { color: colors.ink }]}>@{displayUser.username}</Text>
           {displayUser.verified && <VerifiedBadge size={14} />}
         </View>
-        <Pressable
-          onPress={async () => {
-            const profileUrl = `https://www.laughhaus.me/user/${encodeURIComponent(displayUser.username)}`;
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            await Clipboard.setStringAsync(profileUrl).catch(() => {});
-            try {
-              await Share.share({
-                message: `Check out @${displayUser.username} on LaughHaus: ${profileUrl}`,
-                url: profileUrl,
-              });
-            } catch {
-              toast('Profile link copied');
-            }
-          }}
-          style={styles.backBtn}
-          hitSlop={12}
-        >
-          <Share2 size={20} color={colors.ink} />
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {!isMe && (
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+                Alert.alert(
+                  `Safety options for @${displayUser.username}`,
+                  'Report or block this account if they post objectionable or abusive content.',
+                  [
+                    {
+                      text: 'Report User',
+                      onPress: () => {
+                        api
+                          .reportContent({
+                            targetUserId: displayUser.id,
+                            reason: 'Abusive or objectionable profile',
+                          })
+                          .catch(() => {});
+                        toast('User reported. Our team will review within 24 hours.');
+                      },
+                    },
+                    {
+                      text: 'Block User',
+                      style: 'destructive',
+                      onPress: () => {
+                        recordBlockedUser(displayUser.id);
+                        api.blockUser(displayUser.id, 'Blocked from user profile').catch(() => {});
+                        toast('User blocked. Their content has been removed and our team notified.');
+                        router.back();
+                      },
+                    },
+                    { text: 'Cancel', style: 'cancel' },
+                  ]
+                );
+              }}
+              style={styles.backBtn}
+              hitSlop={10}
+              accessibilityLabel="Report or block user"
+            >
+              <ShieldAlert size={20} color={colors.brand} />
+            </Pressable>
+          )}
+          <Pressable
+            onPress={async () => {
+              const profileUrl = `https://www.laughhaus.me/user/${encodeURIComponent(displayUser.username)}`;
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              await Clipboard.setStringAsync(profileUrl).catch(() => {});
+              try {
+                await Share.share({
+                  message: `Check out @${displayUser.username} on LaughHaus: ${profileUrl}`,
+                  url: profileUrl,
+                });
+              } catch {
+                toast('Profile link copied');
+              }
+            }}
+            style={styles.backBtn}
+            hitSlop={12}
+          >
+            <Share2 size={20} color={colors.ink} />
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
