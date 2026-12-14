@@ -89,6 +89,12 @@ export function recordBlockedUser(userId: string) {
   AsyncStorage.setItem(STORAGE_BLOCKED_USERS, JSON.stringify(Array.from(userInteractions.blockedUsers))).catch(() => {});
 }
 
+export function removeBlockedUser(userId: string) {
+  if (!userId) return;
+  userInteractions.blockedUsers.delete(userId);
+  AsyncStorage.setItem(STORAGE_BLOCKED_USERS, JSON.stringify(Array.from(userInteractions.blockedUsers))).catch(() => {});
+}
+
 export function recordReportedVideo(videoId: string) {
   if (!videoId) return;
   userInteractions.reportedVideos.add(videoId);

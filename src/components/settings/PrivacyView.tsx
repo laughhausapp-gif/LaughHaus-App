@@ -6,6 +6,8 @@ import {
   Pressable,
   Switch,
   StyleSheet,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -15,12 +17,16 @@ import {
   AtSign,
   Tag,
   Check,
+  UserX,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useApp } from '../../contexts/AppContext';
 import { BottomSheet } from '../ui/BottomSheet';
+import { Avatar } from '../ui/Avatar';
+import { api } from '../../services/api/client';
+import { removeBlockedUser } from '../../data/userInteractions';
 import { SettingsHeader } from './SettingsHeader';
 
 interface PrivacyViewProps {
@@ -44,10 +50,28 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
   const [messagesAudience, setMessagesAudience] = useState<Audience>('Following');
   const [mentionsAudience, setMentionsAudience] = useState<Audience>('Everyone');
   const [tagsAudience, setTagsAudience] = useState<Audience>('Following');
+  const [blockedModalOpen, setBlockedModalOpen] = useState(false);
+  const [blockedUsers, setBlockedUsers] = useState<
+    { id: string; username: string; name: string; avatar?: string }[]
+  >([]);
+  const [loadingBlocked, setLoadingBlocked] = useState(false);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
 
   const PRIVACY_AUDIENCE_KEY = '@laughhaus_privacy_audiences_v1';
 
+  const loadBlockedUsers = () => {
+    setLoadingBlocked(true);
+    api
+      .getBlockedUsers()
+      .then((list) => {
+        if (Array.isArray(list)) setBlockedUsers(list);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingBlocked(false));
+  };
+
   useEffect(() => {
+    loadBlockedUsers();
     AsyncStorage.getItem(PRIVACY_AUDIENCE_KEY)
       .then((raw) => {
         if (!raw) return;
@@ -59,6 +83,34 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
       })
       .catch(() => {});
   }, []);
+
+  const handleUnblock = (target: { id: string; username: string; name: string }) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    Alert.alert(
+      `Unblock @${target.username}?`,
+      'You will be able to see their videos and profile again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Unblock',
+          onPress: async () => {
+            setUnblockingId(target.id);
+            try {
+              await api.unblockUser(target.id);
+              removeBlockedUser(target.id);
+              setBlockedUsers((prev) => prev.filter((u) => u.id !== target.id));
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+              toast(`Unblocked @${target.username}`);
+            } catch (err: any) {
+              toast(err?.message || 'Could not unblock user');
+            } finally {
+              setUnblockingId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   const handleToggle = (key: keyof typeof prefs, value: boolean, msg?: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -166,7 +218,7 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
             onPress={() =>
               setActiveAudiencePicker({ title: 'Who can tag you', key: 'tags', current: tagsAudience })
             }
-            style={styles.actionRow}
+            style={[styles.actionRow, { borderBottomColor: colors.line }]}
           >
             <View style={styles.actionLeft}>
               <Tag size={18} color={colors.ink} />
@@ -174,6 +226,25 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
             </View>
             <View style={styles.actionRight}>
               <Text style={[styles.rowValue, { color: colors.muted }]}>{tagsAudience}</Text>
+              <ChevronRight size={18} color={colors.muted} />
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              setBlockedModalOpen(true);
+              loadBlockedUsers();
+            }}
+            style={styles.actionRow}
+          >
+            <View style={styles.actionLeft}>
+              <UserX size={18} color={colors.brand} />
+              <Text style={[styles.rowLabel, { color: colors.ink }]}>Blocked accounts</Text>
+            </View>
+            <View style={styles.actionRight}>
+              <Text style={[styles.rowValue, { color: colors.muted }]}>
+                {blockedUsers.length}
+              </Text>
               <ChevronRight size={18} color={colors.muted} />
             </View>
           </Pressable>
@@ -198,6 +269,72 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
           </View>
         </View>
       </ScrollView>
+
+      {/* Blocked Accounts Modal */}
+      <BottomSheet
+        open={blockedModalOpen}
+        onClose={() => setBlockedModalOpen(false)}
+        title="Blocked accounts"
+        subtitle="Blocked users cannot appear in your feed"
+      >
+        <ScrollView style={{ maxHeight: 380, paddingHorizontal: 16 }}>
+          {loadingBlocked ? (
+            <View style={{ paddingVertical: 32, alignItems: 'center' }}>
+              <ActivityIndicator size="small" color={colors.brand} />
+            </View>
+          ) : blockedUsers.length === 0 ? (
+            <View style={{ paddingVertical: 32, alignItems: 'center', gap: 8 }}>
+              <UserX size={28} color={colors.muted} />
+              <Text style={{ color: colors.muted, fontSize: 14, fontWeight: '600' }}>
+                You haven't blocked any accounts
+              </Text>
+            </View>
+          ) : (
+            blockedUsers.map((u, idx) => (
+              <View
+                key={u.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 12,
+                  borderBottomColor: colors.line,
+                  borderBottomWidth: idx < blockedUsers.length - 1 ? StyleSheet.hairlineWidth : 0,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, paddingRight: 12 }}>
+                  <Avatar src={u.avatar} size={40} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.ink, fontSize: 14, fontWeight: '700' }} numberOfLines={1}>
+                      {u.name || u.username}
+                    </Text>
+                    <Text style={{ color: colors.muted, fontSize: 12 }} numberOfLines={1}>
+                      @{u.username}
+                    </Text>
+                  </View>
+                </View>
+                <Pressable
+                  disabled={unblockingId === u.id}
+                  onPress={() => handleUnblock(u)}
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 7,
+                    borderRadius: 10,
+                    backgroundColor: colors.surface2,
+                    borderWidth: 1,
+                    borderColor: colors.line,
+                    opacity: unblockingId === u.id ? 0.6 : 1,
+                  }}
+                >
+                  <Text style={{ color: colors.brand, fontSize: 13, fontWeight: '700' }}>
+                    {unblockingId === u.id ? '...' : 'Unblock'}
+                  </Text>
+                </Pressable>
+              </View>
+            ))
+          )}
+        </ScrollView>
+      </BottomSheet>
 
       {/* Audience Picker Modal */}
       <BottomSheet

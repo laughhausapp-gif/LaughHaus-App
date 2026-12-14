@@ -436,6 +436,18 @@ export class ApiClient {
     });
   }
 
+  public async getBlockedUsers(): Promise<
+    { id: string; username: string; name: string; avatar?: string; verified?: boolean; blockedAt?: string }[]
+  > {
+    return this.request('/moderation/blocked');
+  }
+
+  public async unblockUser(targetUserId: string): Promise<{ unblocked: boolean; targetUserId: string }> {
+    return this.request(`/moderation/block/${encodeURIComponent(targetUserId)}`, {
+      method: 'DELETE',
+    });
+  }
+
   public async googleAuth(data: {
     accessToken?: string;
     idToken?: string;
