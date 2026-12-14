@@ -13,8 +13,6 @@ import {
   ChevronRight,
   ShieldCheck,
   BookOpen,
-  Ban,
-  FileText,
   MessageSquare,
   Search,
   CheckCircle2,
@@ -25,12 +23,27 @@ import {
 } from 'lucide-react-native';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import * as WebBrowser from 'expo-web-browser';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
 import { WEBSITE_NAME } from '../../data/brand';
-import { legalDocs } from '../../data/legal';
 import { BottomSheet } from '../ui/BottomSheet';
 import { SettingsHeader } from './SettingsHeader';
+
+async function openInAppBrowser(url: string, colors: { bg: string; brand: string }) {
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  try {
+    await WebBrowser.openBrowserAsync(url, {
+      presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
+      controlsColor: colors.brand,
+      toolbarColor: colors.bg,
+      enableBarCollapsing: true,
+      showTitle: true,
+    });
+  } catch {
+    Linking.openURL(url).catch(() => {});
+  }
+}
 
 // ==========================================
 // 1. SAFETY CENTER VIEW
@@ -42,7 +55,6 @@ interface SafetyCenterViewProps {
 
 export function SafetyCenterView({ onBack, onOpenSupport }: SafetyCenterViewProps) {
   const { colors } = useTheme();
-  const [selectedDoc, setSelectedDoc] = useState<string | null>(null);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
@@ -64,7 +76,7 @@ export function SafetyCenterView({ onBack, onOpenSupport }: SafetyCenterViewProp
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>SAFETY & GUIDELINES</Text>
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
           <Pressable
-            onPress={() => setSelectedDoc('Community Guidelines')}
+            onPress={() => openInAppBrowser('https://www.laughhaus.me/community-guidelines', colors)}
             style={[styles.row, { borderBottomColor: colors.line }]}
           >
             <View style={styles.rowLeft}>
@@ -75,34 +87,12 @@ export function SafetyCenterView({ onBack, onOpenSupport }: SafetyCenterViewProp
           </Pressable>
 
           <Pressable
-            onPress={() => setSelectedDoc('Safety Guidelines')}
-            style={[styles.row, { borderBottomColor: colors.line }]}
+            onPress={() => openInAppBrowser('https://www.laughhaus.me/safety', colors)}
+            style={styles.row}
           >
             <View style={styles.rowLeft}>
               <ShieldCheck size={18} color={colors.ink} />
               <Text style={[styles.rowLabel, { color: colors.ink }]}>Safety Guidelines</Text>
-            </View>
-            <ChevronRight size={18} color={colors.muted} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSelectedDoc('Blocking and restricting')}
-            style={[styles.row, { borderBottomColor: colors.line }]}
-          >
-            <View style={styles.rowLeft}>
-              <Ban size={18} color={colors.ink} />
-              <Text style={[styles.rowLabel, { color: colors.ink }]}>Blocking and restricting</Text>
-            </View>
-            <ChevronRight size={18} color={colors.muted} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSelectedDoc('Privacy Policy')}
-            style={styles.row}
-          >
-            <View style={styles.rowLeft}>
-              <FileText size={18} color={colors.ink} />
-              <Text style={[styles.rowLabel, { color: colors.ink }]}>Content & data safety</Text>
             </View>
             <ChevronRight size={18} color={colors.muted} />
           </Pressable>
@@ -127,27 +117,6 @@ export function SafetyCenterView({ onBack, onOpenSupport }: SafetyCenterViewProp
           <ChevronRight size={18} color={colors.muted} />
         </Pressable>
       </ScrollView>
-
-      {/* Doc Viewer Modal */}
-      <BottomSheet
-        open={Boolean(selectedDoc)}
-        onClose={() => setSelectedDoc(null)}
-        title={selectedDoc || ''}
-      >
-        {selectedDoc && legalDocs[selectedDoc] && (
-          <ScrollView style={{ paddingHorizontal: 20, maxHeight: 420 }}>
-            <Text style={[styles.docIntro, { color: colors.ink }]}>
-              {legalDocs[selectedDoc].intro}
-            </Text>
-            {legalDocs[selectedDoc].sections.map((sec, i) => (
-              <View key={i} style={{ marginBottom: 14 }}>
-                <Text style={[styles.docHeading, { color: colors.ink }]}>{sec.heading}</Text>
-                <Text style={[styles.docBody, { color: colors.muted }]}>{sec.body}</Text>
-              </View>
-            ))}
-          </ScrollView>
-        )}
-      </BottomSheet>
     </View>
   );
 }
@@ -412,29 +381,25 @@ interface LegalViewProps {
 const LEGAL_LINKS: Record<string, string> = {
   'Terms of Service': 'https://www.laughhaus.me/legal/terms',
   'Privacy Policy': 'https://www.laughhaus.me/legal/privacy',
+  'Cookie Policy': 'https://www.laughhaus.me/legal/cookies',
   'Account Deletion': 'https://www.laughhaus.me/account-deletion',
 };
 
 const LEGAL_KEYS = [
   'Terms of Service',
   'Privacy Policy',
-  'Community Guidelines',
-  'Copyright Policy',
   'Cookie Policy',
-  'Safety Guidelines',
   'Account Deletion',
 ];
 
 export function LegalView({ onBack }: LegalViewProps) {
   const { colors } = useTheme();
-  const [activeDocKey, setActiveDocKey] = useState<string | null>(null);
 
   const handleSelectDoc = (key: string) => {
-    if (key === 'Account Deletion') {
-      Linking.openURL('https://www.laughhaus.me/account-deletion').catch(() => {});
-      return;
+    const url = LEGAL_LINKS[key];
+    if (url) {
+      openInAppBrowser(url, colors);
     }
-    setActiveDocKey(key);
   };
 
   return (
@@ -446,7 +411,6 @@ export function LegalView({ onBack }: LegalViewProps) {
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
           {LEGAL_KEYS.map((key, idx) => {
             const isLast = idx === LEGAL_KEYS.length - 1;
-            const hasWebLink = Boolean(LEGAL_LINKS[key]);
             return (
               <Pressable
                 key={key}
@@ -458,17 +422,11 @@ export function LegalView({ onBack }: LegalViewProps) {
               >
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.rowLabel, { color: colors.ink }]}>{key}</Text>
-                  {hasWebLink && (
-                    <Text style={[styles.rowSub, { color: colors.muted }]}>
-                      {key === 'Account Deletion' ? 'laughhaus.me/account-deletion' : 'Official document on laughhaus.me'}
-                    </Text>
-                  )}
+                  <Text style={[styles.rowSub, { color: colors.muted }]}>
+                    {key === 'Account Deletion' ? 'laughhaus.me/account-deletion' : 'Official document on laughhaus.me'}
+                  </Text>
                 </View>
-                {key === 'Account Deletion' ? (
-                  <ExternalLink size={16} color={colors.brand} />
-                ) : (
-                  <ChevronRight size={18} color={colors.muted} />
-                )}
+                <ChevronRight size={18} color={colors.muted} />
               </Pressable>
             );
           })}
@@ -476,7 +434,7 @@ export function LegalView({ onBack }: LegalViewProps) {
 
         <View style={styles.legalFooter}>
           <Pressable
-            onPress={() => Linking.openURL('https://www.laughhaus.me').catch(() => {})}
+            onPress={() => openInAppBrowser('https://www.laughhaus.me', colors)}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}
           >
             <Text style={[styles.legalFooterText, { color: colors.brand, fontWeight: '600' }]}>
@@ -489,37 +447,6 @@ export function LegalView({ onBack }: LegalViewProps) {
           </Text>
         </View>
       </ScrollView>
-
-      {/* Doc Modal */}
-      <BottomSheet
-        open={Boolean(activeDocKey)}
-        onClose={() => setActiveDocKey(null)}
-        title={activeDocKey || ''}
-      >
-        {activeDocKey && legalDocs[activeDocKey] && (
-          <ScrollView style={{ paddingHorizontal: 20, maxHeight: 420 }}>
-            {LEGAL_LINKS[activeDocKey] && (
-              <Pressable
-                onPress={() => Linking.openURL(LEGAL_LINKS[activeDocKey]).catch(() => {})}
-                style={[styles.openWebBtn, { backgroundColor: colors.brand }]}
-              >
-                <ExternalLink size={15} color="#ffffff" />
-                <Text style={styles.openWebBtnText}>Open {activeDocKey} on laughhaus.me</Text>
-              </Pressable>
-            )}
-
-            <Text style={[styles.docIntro, { color: colors.ink }]}>
-              {legalDocs[activeDocKey].intro}
-            </Text>
-            {legalDocs[activeDocKey].sections.map((sec, i) => (
-              <View key={i} style={{ marginBottom: 14 }}>
-                <Text style={[styles.docHeading, { color: colors.ink }]}>{sec.heading}</Text>
-                <Text style={[styles.docBody, { color: colors.muted }]}>{sec.body}</Text>
-              </View>
-            ))}
-          </ScrollView>
-        )}
-      </BottomSheet>
     </View>
   );
 }
@@ -545,7 +472,7 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
             A modern entertainment platform for discovering, creating, and sharing joyous moments that
             make the world smile.
           </Text>
-          <Pressable onPress={() => Linking.openURL('https://www.laughhaus.me').catch(() => {})}>
+          <Pressable onPress={() => openInAppBrowser('https://www.laughhaus.me', colors)}>
             <Text style={[styles.aboutWebsite, { color: colors.brand }]}>{WEBSITE_NAME}</Text>
           </Pressable>
           <Text style={[styles.aboutCopy, { color: colors.muted }]}>© 2026 LaughHaus Inc. All rights reserved.</Text>
@@ -553,11 +480,11 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
 
         {/* Legal Quick Links */}
         <View style={styles.aboutLinksRow}>
-          <Pressable onPress={() => Linking.openURL('https://www.laughhaus.me/legal/terms').catch(() => {})}>
+          <Pressable onPress={() => openInAppBrowser('https://www.laughhaus.me/legal/terms', colors)}>
             <Text style={[styles.aboutLinkText, { color: colors.brand }]}>Terms</Text>
           </Pressable>
           <Text style={{ color: colors.muted, marginHorizontal: 6 }}>·</Text>
-          <Pressable onPress={() => Linking.openURL('https://www.laughhaus.me/legal/privacy').catch(() => {})}>
+          <Pressable onPress={() => openInAppBrowser('https://www.laughhaus.me/legal/privacy', colors)}>
             <Text style={[styles.aboutLinkText, { color: colors.brand }]}>Privacy</Text>
           </Pressable>
           <Text style={{ color: colors.muted, marginHorizontal: 6 }}>·</Text>
