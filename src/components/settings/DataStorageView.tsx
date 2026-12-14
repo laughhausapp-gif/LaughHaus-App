@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,8 @@ import {
   StyleSheet,
   Alert,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Database, Trash2 } from 'lucide-react-native';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
@@ -25,15 +27,61 @@ export function DataStorageView({ onBack }: DataStorageViewProps) {
   const { prefs, setPref } = usePreferences();
   const { toast } = useApp();
 
-  const [cacheSizeMb, setCacheSizeMb] = useState<number>(38.4);
+  const [cacheSizeMb, setCacheSizeMb] = useState<number>(0);
   const [wifiOnly, setWifiOnly] = useState(true);
-  const [videoQuality, setVideoQuality] = useState<'Auto' | 'HD' | 'Data Saver'>('Auto');
+  const [videoQuality, setVideoQuality] = useState<'Auto' | 'HD' | 'Data Saver'>(
+    prefs.dataSaver ? 'Data Saver' : 'Auto'
+  );
+
+  const DATA_PREFS_KEY = '@laughhaus_data_storage_v1';
+
+  const measureRealCacheSize = useCallback(async () => {
+    try {
+      const dir = FileSystem.cacheDirectory;
+      if (!dir) {
+        setCacheSizeMb(0);
+        return;
+      }
+      const entries = await FileSystem.readDirectoryAsync(dir).catch(() => []);
+      let totalBytes = 0;
+      for (const name of entries.slice(0, 120)) {
+        const info = await FileSystem.getInfoAsync(`${dir}${name}`).catch(() => null);
+        if (info && info.exists && 'size' in info && typeof info.size === 'number') {
+          totalBytes += info.size;
+        }
+      }
+      setCacheSizeMb(Number((totalBytes / (1024 * 1024)).toFixed(1)));
+    } catch {
+      setCacheSizeMb(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    measureRealCacheSize();
+    AsyncStorage.getItem(DATA_PREFS_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.wifiOnly === 'boolean') setWifiOnly(parsed.wifiOnly);
+        if (parsed.videoQuality === 'Auto' || parsed.videoQuality === 'HD' || parsed.videoQuality === 'Data Saver') {
+          setVideoQuality(parsed.videoQuality);
+        }
+      })
+      .catch(() => {});
+  }, [measureRealCacheSize]);
+
+  const persistDataPrefs = (nextWifi: boolean, nextQuality: 'Auto' | 'HD' | 'Data Saver') => {
+    AsyncStorage.setItem(
+      DATA_PREFS_KEY,
+      JSON.stringify({ wifiOnly: nextWifi, videoQuality: nextQuality })
+    ).catch(() => {});
+  };
 
   const handleClearCache = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     Alert.alert(
       'Clear cache',
-      'This will clear temporarily cached previews and images. Your saved videos and account data will not be affected.',
+      'This will clear temporarily cached previews, video cache files, and images. Your drafts, saved videos, and account data will not be affected.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -43,8 +91,18 @@ export function DataStorageView({ onBack }: DataStorageViewProps) {
             try {
               await Image.clearMemoryCache();
               await Image.clearDiskCache();
+              await AsyncStorage.removeItem('laughhaus.cached_feed_for_you').catch(() => {});
+              const dir = FileSystem.cacheDirectory;
+              if (dir) {
+                const entries = await FileSystem.readDirectoryAsync(dir).catch(() => []);
+                await Promise.all(
+                  entries.map((name) =>
+                    FileSystem.deleteAsync(`${dir}${name}`, { idempotent: true }).catch(() => {})
+                  )
+                );
+              }
             } catch {}
-            setCacheSizeMb(0);
+            await measureRealCacheSize();
             toast('Cache successfully cleared');
           },
         },
@@ -71,6 +129,9 @@ export function DataStorageView({ onBack }: DataStorageViewProps) {
               value={prefs.dataSaver}
               onValueChange={(val) => {
                 setPref('dataSaver', val);
+                const nextQ = val ? 'Data Saver' : 'Auto';
+                setVideoQuality(nextQ);
+                persistDataPrefs(wifiOnly, nextQ);
                 toast(val ? 'Data saver enabled' : 'Data saver disabled');
               }}
               trackColor={{ false: colors.line, true: colors.brand }}
@@ -87,7 +148,12 @@ export function DataStorageView({ onBack }: DataStorageViewProps) {
             </View>
             <Switch
               value={wifiOnly}
-              onValueChange={setWifiOnly}
+              onValueChange={(val) => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                setWifiOnly(val);
+                persistDataPrefs(val, videoQuality);
+                toast(val ? 'Wi-Fi only downloads enabled' : 'Cellular downloads allowed');
+              }}
               trackColor={{ false: colors.line, true: colors.brand }}
               thumbColor="#ffffff"
             />
@@ -107,6 +173,9 @@ export function DataStorageView({ onBack }: DataStorageViewProps) {
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                       setVideoQuality(q);
+                      setPref('dataSaver', q === 'Data Saver');
+                      persistDataPrefs(wifiOnly, q);
+                      toast(`Streaming quality set to ${q}`);
                     }}
                     style={[
                       styles.qualityBtn,

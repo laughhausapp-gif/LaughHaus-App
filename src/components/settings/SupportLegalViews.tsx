@@ -27,7 +27,7 @@ import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useApp } from '../../contexts/AppContext';
-import { APP_VERSION, WEBSITE_NAME } from '../../data/brand';
+import { WEBSITE_NAME } from '../../data/brand';
 import { legalDocs } from '../../data/legal';
 import { BottomSheet } from '../ui/BottomSheet';
 import { SettingsHeader } from './SettingsHeader';
@@ -538,7 +538,6 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
     <BottomSheet open={open} onClose={onClose} title="About LaughHaus">
       <View style={{ alignItems: 'center', paddingHorizontal: 20, paddingBottom: 24, paddingTop: 8 }}>
         <Text style={[styles.aboutTitle, { color: colors.ink }]}>LaughHaus</Text>
-        <Text style={[styles.aboutVersion, { color: colors.brand }]}>Version {APP_VERSION}</Text>
         <Text style={[styles.aboutTagline, { color: colors.muted }]}>Where Everyone Comes to Laugh.</Text>
 
         <View style={[styles.aboutCard, { backgroundColor: colors.surface, borderColor: colors.line }]}>

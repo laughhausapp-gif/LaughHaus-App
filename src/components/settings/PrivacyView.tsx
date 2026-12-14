@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   Switch,
   StyleSheet,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ChevronRight,
   MessageSquare,
@@ -44,6 +45,21 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
   const [mentionsAudience, setMentionsAudience] = useState<Audience>('Everyone');
   const [tagsAudience, setTagsAudience] = useState<Audience>('Following');
 
+  const PRIVACY_AUDIENCE_KEY = '@laughhaus_privacy_audiences_v1';
+
+  useEffect(() => {
+    AsyncStorage.getItem(PRIVACY_AUDIENCE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed.comments) setCommentsAudience(parsed.comments);
+        if (parsed.messages) setMessagesAudience(parsed.messages);
+        if (parsed.mentions) setMentionsAudience(parsed.mentions);
+        if (parsed.tags) setTagsAudience(parsed.tags);
+      })
+      .catch(() => {});
+  }, []);
+
   const handleToggle = (key: keyof typeof prefs, value: boolean, msg?: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setPref(key as any, value);
@@ -52,10 +68,18 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
 
   const selectAudience = (val: Audience) => {
     if (!activeAudiencePicker) return;
-    if (activeAudiencePicker.key === 'comments') setCommentsAudience(val);
-    if (activeAudiencePicker.key === 'messages') setMessagesAudience(val);
-    if (activeAudiencePicker.key === 'mentions') setMentionsAudience(val);
-    if (activeAudiencePicker.key === 'tags') setTagsAudience(val);
+    const next = {
+      comments: commentsAudience,
+      messages: messagesAudience,
+      mentions: mentionsAudience,
+      tags: tagsAudience,
+      [activeAudiencePicker.key]: val,
+    };
+    setCommentsAudience(next.comments);
+    setMessagesAudience(next.messages);
+    setMentionsAudience(next.mentions);
+    setTagsAudience(next.tags);
+    AsyncStorage.setItem(PRIVACY_AUDIENCE_KEY, JSON.stringify(next)).catch(() => {});
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     toast(`${activeAudiencePicker.title} set to ${val}`);
     setActiveAudiencePicker(null);
@@ -69,23 +93,6 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
         {/* Account Privacy */}
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>ACCOUNT</Text>
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          <View style={[styles.row, { borderBottomColor: colors.line }]}>
-            <View style={{ flex: 1, paddingRight: 12 }}>
-              <Text style={[styles.rowLabel, { color: colors.ink }]}>Private account</Text>
-              <Text style={[styles.rowDesc, { color: colors.muted }]}>
-                Only users you approve can follow you and view your videos.
-              </Text>
-            </View>
-            <Switch
-              value={prefs.privateAccount}
-              onValueChange={(val) =>
-                handleToggle('privateAccount', val, val ? 'Account is now private' : 'Account is now public')
-              }
-              trackColor={{ false: colors.line, true: colors.brand }}
-              thumbColor="#ffffff"
-            />
-          </View>
-
           <View style={styles.row}>
             <View style={{ flex: 1, paddingRight: 12 }}>
               <Text style={[styles.rowLabel, { color: colors.ink }]}>Activity status</Text>
@@ -95,7 +102,9 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
             </View>
             <Switch
               value={prefs.activityStatus}
-              onValueChange={(val) => handleToggle('activityStatus', val)}
+              onValueChange={(val) =>
+                handleToggle('activityStatus', val, val ? 'Activity status enabled' : 'Activity status hidden')
+              }
               trackColor={{ false: colors.line, true: colors.brand }}
               thumbColor="#ffffff"
             />

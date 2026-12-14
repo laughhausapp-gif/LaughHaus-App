@@ -39,7 +39,6 @@ import { useTheme, ThemePreference } from '../contexts/ThemeContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useApp } from '../contexts/AppContext';
 import { languageName } from '../data/i18n';
-import { APP_VERSION } from '../data/brand';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { api } from '../services/api/client';
 import { SettingsHeader } from '../components/settings/SettingsHeader';
@@ -373,8 +372,6 @@ export default function SettingsScreen() {
           {renderSettingRow({
             icon: Info,
             label: 'About LaughHaus',
-            value: APP_VERSION,
-            showChevron: false,
             onPress: () => setAboutOpen(true),
           })}
         </View>

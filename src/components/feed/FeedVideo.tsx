@@ -33,6 +33,7 @@ import { getUser } from '../../data/users';
 import { resolveAsset, SampleVideoUri } from '../../data/assets';
 import { Avatar, VerifiedBadge } from '../ui/Avatar';
 import { useApp } from '../../contexts/AppContext';
+import { usePreferences } from '../../contexts/PreferencesContext';
 import { api } from '../../services/api/client';
 import {
   userInteractions,
@@ -69,7 +70,10 @@ export function FeedVideo({
   onCreator,
 }: FeedVideoProps) {
   const { guard, toast } = useApp();
+  const { prefs } = usePreferences();
   const creator = getUser(video.userId);
+  const textScale =
+    prefs.textSize === 0 ? 0.9 : prefs.textSize === 2 ? 1.14 : prefs.textSize === 3 ? 1.28 : 1;
 
   const parseCount = (val: string | number) => {
     if (typeof val === 'number') return val;
@@ -791,9 +795,20 @@ export function FeedVideo({
         </Pressable>
 
         {/* Caption */}
-        <Text style={styles.caption} numberOfLines={3}>
-          {video.caption}
-        </Text>
+        {prefs.captions !== false && Boolean(video.caption) && (
+          <Text
+            style={[
+              styles.caption,
+              {
+                fontSize: Math.round(14 * textScale),
+                lineHeight: Math.round(19 * textScale),
+              },
+            ]}
+            numberOfLines={3}
+          >
+            {video.caption}
+          </Text>
+        )}
 
         {/* Hashtags */}
         {video.hashtags.length > 0 && (

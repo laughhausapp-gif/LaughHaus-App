@@ -27,7 +27,6 @@ import {
   LayoutGrid,
   MapPin,
   Search,
-  Settings,
   X,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -676,16 +675,6 @@ export default function PostCreateScreen() {
                   <ChevronRight size={18} color={colors.muted} />
                 </View>
               </Pressable>
-
-              <View style={[styles.settingRow, { borderBottomColor: colors.line }]}>
-                <View style={styles.settingRowLeft}>
-                  <Settings size={20} color={colors.muted} />
-                  <Text style={[styles.settingRowLabel, { color: colors.ink }]}>Advanced settings</Text>
-                </View>
-                <View style={[styles.badgePill, { backgroundColor: colors.surface2 }]}>
-                  <Text style={[styles.badgeText, { color: colors.brand }]}>Coming soon</Text>
-                </View>
-              </View>
             </View>
 
             {/* Permission Toggles */}

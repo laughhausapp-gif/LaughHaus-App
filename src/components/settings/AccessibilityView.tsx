@@ -33,7 +33,19 @@ export function AccessibilityView({ onBack }: AccessibilityViewProps) {
   const handleToggle = (key: keyof typeof prefs, val: boolean) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setPref(key as any, val);
+    const labelMap: Record<string, string> = {
+      captions: 'Captions',
+      reducedMotion: 'Reduced motion',
+      highContrast: 'High contrast',
+      screenReader: 'Screen reader labels',
+    };
+    if (labelMap[key as string]) {
+      toast(`${labelMap[key as string]} ${val ? 'enabled' : 'disabled'}`);
+    }
   };
+
+  const previewScale =
+    prefs.textSize === 0 ? 0.9 : prefs.textSize === 2 ? 1.14 : prefs.textSize === 3 ? 1.28 : 1;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
@@ -78,6 +90,17 @@ export function AccessibilityView({ onBack }: AccessibilityViewProps) {
                 );
               })}
             </View>
+            <Text
+              style={{
+                marginTop: 12,
+                color: prefs.highContrast ? colors.ink : colors.muted,
+                fontSize: Math.round(13 * previewScale),
+                lineHeight: Math.round(18 * previewScale),
+                fontWeight: prefs.highContrast ? '600' : '400',
+              }}
+            >
+              Preview: Captions and feed text will appear at this size across LaughHaus.
+            </Text>
           </View>
         </View>
 
