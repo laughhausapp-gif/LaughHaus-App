@@ -13,6 +13,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Stop, Rect } from 'react-native-svg';
 import {
@@ -71,6 +72,7 @@ export function FeedVideo({
 }: FeedVideoProps) {
   const { guard, toast } = useApp();
   const { prefs } = usePreferences();
+  const insets = useSafeAreaInsets();
   const creator = getUser(video.userId);
   const textScale =
     prefs.textSize === 0 ? 0.9 : prefs.textSize === 2 ? 1.14 : prefs.textSize === 3 ? 1.28 : 1;
@@ -572,11 +574,22 @@ export function FeedVideo({
       {/* Video / Poster Background (pointerEvents="none" so native VideoView never swallows taps) */}
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {isPhoto ? (
-          <Image
-            source={resolveAsset(video.poster)}
-            style={StyleSheet.absoluteFill}
-            contentFit={fitMode}
-          />
+          <View
+            style={{
+              position: 'absolute',
+              top: insets.top,
+              left: 0,
+              right: 0,
+              bottom: bottomInset,
+              backgroundColor: '#000000',
+            }}
+          >
+            <Image
+              source={resolveAsset(video.poster)}
+              style={StyleSheet.absoluteFill}
+              contentFit="contain"
+            />
+          </View>
         ) : (
           <>
             {shouldLoadSource && playerStatus !== 'error' && (

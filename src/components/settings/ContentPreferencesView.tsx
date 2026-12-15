@@ -43,8 +43,8 @@ export function ContentPreferencesView({ onBack }: ContentPreferencesViewProps) 
   const { toast } = useApp();
 
   const [keywordsModalOpen, setKeywordsModalOpen] = useState(false);
-  const [blockedWords, setBlockedWords] = useState<string[]>(['nsfw', 'politics', 'spoiler']);
   const [newWordInput, setNewWordInput] = useState('');
+  const blockedWords = prefs.filteredKeywords || [];
 
   const toggleInterest = (category: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -53,6 +53,7 @@ export function ContentPreferencesView({ onBack }: ContentPreferencesViewProps) 
       ? prefs.interests.filter((i) => i !== category)
       : [...prefs.interests, category];
     setPref('interests', updated);
+    toast(exists ? `Removed ${category}` : `Added ${category} to your interests`);
   };
 
   const handleAddBlockedWord = () => {
@@ -62,13 +63,13 @@ export function ContentPreferencesView({ onBack }: ContentPreferencesViewProps) 
       toast('Keyword already blocked');
       return;
     }
-    setBlockedWords([...blockedWords, trimmed]);
+    setPref('filteredKeywords', [...blockedWords, trimmed]);
     setNewWordInput('');
     toast(`"${trimmed}" added to filtered keywords`);
   };
 
   const handleRemoveBlockedWord = (word: string) => {
-    setBlockedWords(blockedWords.filter((w) => w !== word));
+    setPref('filteredKeywords', blockedWords.filter((w) => w !== word));
     toast(`"${word}" removed`);
   };
 
@@ -154,7 +155,11 @@ export function ContentPreferencesView({ onBack }: ContentPreferencesViewProps) 
             </View>
             <Switch
               value={prefs.personalized}
-              onValueChange={(val) => setPref('personalized', val)}
+              onValueChange={(val) => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                setPref('personalized', val);
+                toast(val ? 'Personalized recommendations enabled' : 'Personalized recommendations disabled');
+              }}
               trackColor={{ false: colors.line, true: colors.brand }}
               thumbColor="#ffffff"
             />

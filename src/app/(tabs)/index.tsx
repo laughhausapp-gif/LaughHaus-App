@@ -26,10 +26,10 @@ import { Avatar } from '../../components/ui/Avatar';
 import { formatBackendUser, useApp } from '../../contexts/AppContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useUpload } from '../../contexts/UploadContext';
+import { userInteractions } from '../../data/userInteractions';
 import { currentUser, registerUser, users } from '../../data/users';
 import { formatBackendVideo } from '../../data/videos';
 import { api } from '../../services/api/client';
-import { userInteractions } from '../../data/userInteractions';
 import { Video } from '../../types';
 
 const { height: WINDOW_HEIGHT } = Dimensions.get('window');
@@ -92,20 +92,36 @@ export default function HomeScreen() {
         registerUser(formatBackendUser(v.user));
       }
     });
-    const validData = rawList.filter(
-      (v: any) =>
-        (v.playbackUrl || v.thumbnailUrl) &&
-        !v.playbackUrl?.endsWith('.txt') &&
-        v.id !== 'v1' &&
-        v.id !== 'v2' &&
-        v.id !== 'v3' &&
-        v.user?.username !== 'amarabell' &&
-        v.user?.username !== 'marcus_comedy' &&
-        !userInteractions.reportedVideos.has(v.id) &&
-        !userInteractions.blockedUsers.has(v.userId || v.user?.id || '')
-    );
+    const blockedKeywords = (prefs.filteredKeywords || []).map((k) => k.toLowerCase().trim()).filter(Boolean);
+    const restrictedWords = prefs.restrictedMode
+      ? ['nsfw', '18+', 'explicit', 'gore', 'violence', 'porn', 'xxx']
+      : [];
+    const allHiddenWords = [...blockedKeywords, ...restrictedWords];
+
+    const validData = rawList.filter((v: any) => {
+      if (
+        !(v.playbackUrl || v.thumbnailUrl) ||
+        v.playbackUrl?.endsWith('.txt') ||
+        v.id === 'v1' ||
+        v.id === 'v2' ||
+        v.id === 'v3' ||
+        v.user?.username === 'amarabell' ||
+        v.user?.username === 'marcus_comedy' ||
+        userInteractions.reportedVideos.has(v.id) ||
+        userInteractions.blockedUsers.has(v.userId || v.user?.id || '')
+      ) {
+        return false;
+      }
+      if (allHiddenWords.length > 0) {
+        const searchable = `${v.caption || ''} ${(Array.isArray(v.tags) ? v.tags.join(' ') : '')}`.toLowerCase();
+        if (allHiddenWords.some((w) => searchable.includes(w))) {
+          return false;
+        }
+      }
+      return true;
+    });
     return validData.map(formatBackendVideo);
-  }, []);
+  }, [prefs.filteredKeywords, prefs.restrictedMode]);
 
   const loadFeed = useCallback(async (rotateSeed = false) => {
     if (rotateSeed) {
@@ -119,7 +135,7 @@ export default function HomeScreen() {
       const tabKey = activeTab === 'Following' ? 'following' : 'for_you';
       const res = await api.getFeed(tabKey, 1, 20, {
         seed: tabKey === 'for_you' ? sessionSeedRef.current : undefined,
-        interests: tabKey === 'for_you' ? prefs.interests : undefined,
+        interests: tabKey === 'for_you' && prefs.personalized ? prefs.interests : undefined,
       });
       if (res?.data && res.data.length > 0) {
         let formatted = filterAndFormatFeed(res.data);
@@ -148,7 +164,7 @@ export default function HomeScreen() {
     } finally {
       setFeedLoading(false);
     }
-  }, [activeTab, prefs.interests, filterAndFormatFeed]);
+  }, [activeTab, prefs.interests, prefs.personalized, filterAndFormatFeed]);
 
   // #7: Infinite scrolling + seamless feed looping so the feed never hits a dead end
   const loadMoreFeed = useCallback(async () => {
@@ -231,7 +247,7 @@ export default function HomeScreen() {
               ]);
               setActiveVideo(formattedNew);
             }
-          } catch {}
+          } catch { }
         }
         setActiveIndex(0);
         flatListRef.current?.scrollToOffset({ offset: 0, animated: true });

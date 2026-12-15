@@ -23,6 +23,7 @@ import * as Clipboard from 'expo-clipboard';
 import { recordBlockedUser } from '../../data/userInteractions';
 import { Avatar, VerifiedBadge } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
+import { ReportSheet } from '../../components/feed/ReportSheet';
 import { getUser } from '../../data/users';
 import { resolveAsset } from '../../data/assets';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -58,6 +59,7 @@ export default function UserProfileScreen() {
   const [repostedVideos, setRepostedVideos] = useState<any[]>([]);
   const [profileTab, setProfileTab] = useState<'videos' | 'reposts'>('videos');
   const [loadingVideos, setLoadingVideos] = useState(false);
+  const [reportSheetOpen, setReportSheetOpen] = useState(false);
 
   // Fetch full live profile from backend (including bio, website, counts, isFollowing)
   useEffect(() => {
@@ -198,13 +200,7 @@ export default function UserProfileScreen() {
                     {
                       text: 'Report User',
                       onPress: () => {
-                        api
-                          .reportContent({
-                            targetUserId: displayUser.id,
-                            reason: 'Abusive or objectionable profile',
-                          })
-                          .catch(() => {});
-                        toast('User reported. Our team will review within 24 hours.');
+                        setReportSheetOpen(true);
                       },
                     },
                     {
@@ -439,6 +435,21 @@ export default function UserProfileScreen() {
           );
         })()}
       </ScrollView>
+
+      <ReportSheet
+        open={reportSheetOpen}
+        onClose={() => setReportSheetOpen(false)}
+        title={`Report @${displayUser.username}`}
+        onSelectReason={(reason) => {
+          api
+            .reportContent({
+              targetUserId: displayUser.id,
+              reason,
+            })
+            .catch(() => {});
+          toast('User reported. Our team has been notified and will review within 24 hours.');
+        }}
+      />
     </SafeAreaView>
   );
 }

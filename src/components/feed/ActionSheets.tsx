@@ -30,6 +30,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import * as Clipboard from 'expo-clipboard';
 import { BottomSheet } from '../ui/BottomSheet';
+import { ReportSheet } from './ReportSheet';
 import { Avatar } from '../ui/Avatar';
 import { Video } from '../../types';
 import { removeRegisteredVideo } from '../../data/videos';
@@ -588,6 +589,7 @@ export function MoreSheet({
 }: MoreSheetProps) {
   const { colors } = useTheme();
   const { toast, user } = useApp();
+  const [reportSheetOpen, setReportSheetOpen] = useState(false);
 
   const isOwner = Boolean(
     user?.id && video?.userId && (user.id === video.userId || user.username === video.userId)
@@ -611,29 +613,11 @@ export function MoreSheet({
 
   const handleReport = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    Alert.alert(
-      'Report Video',
-      'Please select the reason for reporting this video:',
-      [
-        {
-          text: 'Inappropriate content',
-          onPress: () => submitReport('inappropriate'),
-        },
-        {
-          text: 'Spam or misleading',
-          onPress: () => submitReport('spam'),
-        },
-        {
-          text: 'Harassment or hate speech',
-          onPress: () => submitReport('harassment'),
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]
-    );
+    onClose();
+    setTimeout(() => setReportSheetOpen(true), 220);
   };
 
   const submitReport = (reason: string) => {
-    onClose();
     if (video?.id) {
       recordReportedVideo(video.id);
       onReport?.(video.id);
@@ -708,7 +692,8 @@ export function MoreSheet({
   };
 
   return (
-    <BottomSheet open={open} onClose={onClose} title="Options">
+    <>
+      <BottomSheet open={open} onClose={onClose} title="Options">
       <View style={{ paddingVertical: 12, paddingHorizontal: 16, gap: 12 }}>
         {isOwner ? (
           <>
@@ -767,6 +752,13 @@ export function MoreSheet({
         )}
       </View>
     </BottomSheet>
+      <ReportSheet
+        open={reportSheetOpen}
+        onClose={() => setReportSheetOpen(false)}
+        title="Report post"
+        onSelectReason={submitReport}
+      />
+    </>
   );
 }
 

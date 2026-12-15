@@ -66,6 +66,7 @@ export interface Preferences {
   restrictedMode: boolean;
   personalized: boolean;
   interests: string[];
+  filteredKeywords: string[];
   textSize: number;
   captions: boolean;
   reducedMotion: boolean;
@@ -100,6 +101,7 @@ const defaults: Preferences = {
   restrictedMode: false,
   personalized: true,
   interests: ['Music', 'Travel', 'Animals'],
+  filteredKeywords: ['nsfw', 'politics', 'spoiler'],
   textSize: 1,
   captions: true,
   reducedMotion: false,
