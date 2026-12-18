@@ -9,6 +9,7 @@ import {
   StatusBar,
   Alert,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -78,11 +79,11 @@ export default function CameraScreen() {
   const recordingPromiseRef = useRef<Promise<any> | null>(null);
 
   useEffect(() => {
-    // Request microphone access if not yet granted
-    if (!micPermission?.granted && micPermission?.canAskAgain) {
+    // Only request microphone access automatically once camera is already granted
+    if (cameraPermission?.granted && !micPermission?.granted && micPermission?.canAskAgain) {
       requestMicPermission().catch(() => {});
     }
-  }, [micPermission, requestMicPermission]);
+  }, [cameraPermission?.granted, micPermission, requestMicPermission]);
 
   useEffect(() => {
     // Fresh state on camera screen mount
@@ -359,26 +360,41 @@ export default function CameraScreen() {
   };
 
   if (cameraPermission && !cameraPermission.granted) {
+    const canAskAgain = cameraPermission.canAskAgain !== false;
     return (
       <View style={[styles.permissionContainer, { paddingTop: topPadding }]}>
         <View style={styles.permissionCard}>
           <View style={styles.permissionIconCircle}>
             <Camera size={28} color="#111111" />
           </View>
-          <Text style={styles.permissionTitle}>Let LaughHaus use your camera</Text>
-          <Text style={styles.permissionBody}>
-            We need your camera and microphone so you can record and add sound to your videos.
-            Nothing is uploaded until you publish.
+          <Text style={styles.permissionTitle}>
+            {canAskAgain ? 'Camera & Microphone Access' : 'Camera Access Disabled'}
           </Text>
-          <Pressable
-            onPress={requestAllPermissions}
-            style={styles.permissionPrimaryBtn}
-          >
-            <Text style={styles.permissionPrimaryBtnText}>Allow camera and mic</Text>
-          </Pressable>
-          <Pressable onPress={() => router.back()} style={styles.permissionSecondaryBtn}>
-            <Text style={styles.permissionSecondaryBtnText}>Not now</Text>
-          </Pressable>
+          <Text style={styles.permissionBody}>
+            {canAskAgain
+              ? 'LaughHaus uses your camera and microphone so you can record comedy videos, take photos, and capture audio for your posts and stories. Nothing is uploaded until you publish.'
+              : 'Camera access is currently turned off in your device settings. You can enable camera and microphone access in Settings to record videos.'}
+          </Text>
+          {canAskAgain ? (
+            <Pressable
+              onPress={requestAllPermissions}
+              style={styles.permissionPrimaryBtn}
+            >
+              <Text style={styles.permissionPrimaryBtnText}>Continue</Text>
+            </Pressable>
+          ) : (
+            <>
+              <Pressable
+                onPress={() => Linking.openSettings().catch(() => {})}
+                style={styles.permissionPrimaryBtn}
+              >
+                <Text style={styles.permissionPrimaryBtnText}>Open Settings</Text>
+              </Pressable>
+              <Pressable onPress={() => router.back()} style={styles.permissionSecondaryBtn}>
+                <Text style={styles.permissionSecondaryBtnText}>Go Back</Text>
+              </Pressable>
+            </>
+          )}
         </View>
       </View>
     );

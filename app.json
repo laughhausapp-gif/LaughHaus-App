@@ -20,9 +20,9 @@
         "applinks:www.laughhaus.me"
       ],
       "infoPlist": {
-        "NSCameraUsageDescription": "LaughHaus needs access to your camera to record videos.",
-        "NSMicrophoneUsageDescription": "LaughHaus needs access to your microphone to record audio.",
-        "NSPhotoLibraryUsageDescription": "LaughHaus needs access to your photo library to choose videos to share.",
+        "NSCameraUsageDescription": "LaughHaus uses your camera so you can record comedy videos, take photos, and create stories—for example, filming a short skit directly in the Create tab.",
+        "NSMicrophoneUsageDescription": "LaughHaus uses your microphone to capture your voice and ambient audio when recording videos and stories—for example, recording dialogue or reactions for a comedy clip.",
+        "NSPhotoLibraryUsageDescription": "LaughHaus accesses your photo library so you can select existing videos and photos to upload—for example, choosing a saved comedy clip to edit and post to your feed or story.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -96,8 +96,8 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "LaughHaus needs access to your camera to record videos.",
-          "microphonePermission": "LaughHaus needs access to your microphone to record audio.",
+          "cameraPermission": "LaughHaus uses your camera so you can record comedy videos, take photos, and create stories—for example, filming a short skit directly in the Create tab.",
+          "microphonePermission": "LaughHaus uses your microphone to capture your voice and ambient audio when recording videos and stories—for example, recording dialogue or reactions for a comedy clip.",
           "recordAudioAndroid": true
         }
       ],
