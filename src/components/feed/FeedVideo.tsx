@@ -26,6 +26,7 @@ import {
   Plus,
   Play,
   Repeat2,
+  Languages,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { router, usePathname, useNavigation } from 'expo-router';
@@ -71,7 +72,7 @@ export function FeedVideo({
   onCreator,
 }: FeedVideoProps) {
   const { guard, toast } = useApp();
-  const { prefs } = usePreferences();
+  const { prefs, t } = usePreferences();
   const insets = useSafeAreaInsets();
   const creator = getUser(video.userId);
   const textScale =
@@ -96,6 +97,38 @@ export function FeedVideo({
   const [following, setFollowing] = useState(creator.isFollowing ?? false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
   const [hasLoadedFrame, setHasLoadedFrame] = useState(false);
+  const [translatedCaption, setTranslatedCaption] = useState<string | null>(null);
+  const [showingTranslation, setShowingTranslation] = useState(false);
+  const [translatingCaption, setTranslatingCaption] = useState(false);
+
+  useEffect(() => {
+    setTranslatedCaption(null);
+    setShowingTranslation(false);
+    setTranslatingCaption(false);
+  }, [video.id, prefs.language]);
+
+  const handleToggleTranslateCaption = async () => {
+    if (!video.caption?.trim()) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (showingTranslation) {
+      setShowingTranslation(false);
+      return;
+    }
+    if (translatedCaption) {
+      setShowingTranslation(true);
+      return;
+    }
+    setTranslatingCaption(true);
+    try {
+      const res = await api.translateText(video.caption, prefs.language);
+      setTranslatedCaption(res.translatedText);
+      setShowingTranslation(true);
+    } catch {
+      toast('Could not translate right now');
+    } finally {
+      setTranslatingCaption(false);
+    }
+  };
   const [isWide, setIsWide] = useState(
     Boolean(
       video.mediaEdit?.ratio === '16:9' ||
@@ -786,7 +819,7 @@ export function FeedVideo({
         {/* Share Button */}
         <Pressable onPress={onShare} style={styles.actionBtn}>
           <Share2 size={26} color="#ffffff" strokeWidth={1.9} />
-          <Text style={styles.actionText}>Share</Text>
+          <Text style={styles.actionText}>{t('feed.share')}</Text>
         </Pressable>
 
         {/* More Options */}
@@ -809,18 +842,50 @@ export function FeedVideo({
 
         {/* Caption */}
         {prefs.captions !== false && Boolean(video.caption) && (
-          <Text
-            style={[
-              styles.caption,
-              {
-                fontSize: Math.round(14 * textScale),
-                lineHeight: Math.round(19 * textScale),
-              },
-            ]}
-            numberOfLines={3}
-          >
-            {video.caption}
-          </Text>
+          <View>
+            <Text
+              style={[
+                styles.caption,
+                {
+                  fontSize: Math.round(14 * textScale),
+                  lineHeight: Math.round(19 * textScale),
+                },
+              ]}
+              numberOfLines={3}
+            >
+              {showingTranslation && translatedCaption ? translatedCaption : video.caption}
+            </Text>
+            <Pressable
+              onPress={handleToggleTranslateCaption}
+              disabled={translatingCaption}
+              hitSlop={8}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                marginTop: 4,
+                alignSelf: 'flex-start',
+              }}
+            >
+              <Languages size={12} color="rgba(255,255,255,0.85)" />
+              <Text
+                style={{
+                  color: 'rgba(255,255,255,0.85)',
+                  fontSize: 12,
+                  fontWeight: '700',
+                  textShadowColor: 'rgba(0,0,0,0.6)',
+                  textShadowOffset: { width: 0, height: 1 },
+                  textShadowRadius: 2,
+                }}
+              >
+                {translatingCaption
+                  ? t('translate.translating')
+                  : showingTranslation
+                  ? t('translate.seeOriginal')
+                  : t('translate.seeTranslation')}
+              </Text>
+            </Pressable>
+          </View>
         )}
 
         {/* Hashtags */}

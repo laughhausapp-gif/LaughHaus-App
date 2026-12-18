@@ -40,6 +40,7 @@ import { BottomSheet } from '../../components/ui/BottomSheet';
 import { resolveAsset } from '../../data/assets';
 import { formatBackendVideo, removeRegisteredVideo } from '../../data/videos';
 import { useTheme } from '../../contexts/ThemeContext';
+import { usePreferences } from '../../contexts/PreferencesContext';
 import { useApp, formatBackendUser } from '../../contexts/AppContext';
 import { useUpload } from '../../contexts/UploadContext';
 import { api } from '../../services/api/client';
@@ -53,6 +54,7 @@ type ProfileTab = 'videos' | 'reposts' | 'likes' | 'saved';
 
 export default function ProfileScreen() {
   const { colors, isDark } = useTheme();
+  const { t } = usePreferences();
   const { user, setUser, signedIn, toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -440,7 +442,7 @@ export default function ProfileScreen() {
                 {user.following}
               </Text>
               <Text style={[styles.statLabel, { color: colors.muted }]}>
-                Following
+                {t('profile.following')}
               </Text>
             </Pressable>
 
@@ -452,7 +454,7 @@ export default function ProfileScreen() {
                 {user.followers}
               </Text>
               <Text style={[styles.statLabel, { color: colors.muted }]}>
-                Followers
+                {t('profile.followers')}
               </Text>
             </Pressable>
 
@@ -473,7 +475,7 @@ export default function ProfileScreen() {
                     })()}
               </Text>
               <Text style={[styles.statLabel, { color: colors.muted }]}>
-                Likes
+                {t('profile.likes')}
               </Text>
             </View>
           </View>
@@ -627,10 +629,10 @@ export default function ProfileScreen() {
               <>
                 <Grid size={36} color={colors.muted} />
                 <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-                  Share your first video
+                  {t('profile.shareFirstVideo')}
                 </Text>
                 <Text style={[styles.emptySubtitle, { color: colors.muted }]}>
-                  Videos you upload or record will appear here for everyone to enjoy.
+                  {t('profile.shareFirstVideoDesc')}
                 </Text>
                 <Button
                   variant="primary"
@@ -638,14 +640,14 @@ export default function ProfileScreen() {
                   onPress={() => router.push('/create' as any)}
                   style={{ marginTop: 14 }}
                 >
-                  Create video
+                  {t('profile.createVideo')}
                 </Button>
               </>
             ) : profileTab === 'reposts' ? (
               <>
                 <Repeat2 size={36} color={colors.muted} />
                 <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-                  No reposts yet
+                  {t('profile.noReposts')}
                 </Text>
                 <Text style={[styles.emptySubtitle, { color: colors.muted }]}>
                   Repost funny moments to share them with your followers.
@@ -711,7 +713,7 @@ export default function ProfileScreen() {
                 >
                   <FileText size={22} color="#ffffff" />
                   <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800' }}>
-                    Drafts: {drafts.length}
+                    {t('profile.drafts')}: {drafts.length}
                   </Text>
                 </View>
               </Pressable>

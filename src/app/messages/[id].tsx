@@ -22,6 +22,7 @@ import {
   Pause,
   Heart,
   CornerUpLeft,
+  Languages,
   X,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -30,6 +31,7 @@ import { Avatar } from '../../components/ui/Avatar';
 import { getUser } from '../../data/users';
 import { Message } from '../../types';
 import { useTheme } from '../../contexts/ThemeContext';
+import { usePreferences } from '../../contexts/PreferencesContext';
 import { useApp } from '../../contexts/AppContext';
 import { api } from '../../services/api/client';
 
@@ -49,6 +51,7 @@ export default function ChatScreen() {
   }>();
 
   const { colors } = useTheme();
+  const { prefs, t } = usePreferences();
   const { toast } = useApp();
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(
@@ -75,6 +78,45 @@ export default function ChatScreen() {
   const [sending, setSending] = useState(false);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [msgTranslations, setMsgTranslations] = useState<
+    Record<string, { text: string; showing: boolean; loading?: boolean }>
+  >({});
+
+  useEffect(() => {
+    setMsgTranslations({});
+  }, [prefs.language]);
+
+  const handleToggleTranslateMessage = async (msg: Message) => {
+    if (!msg.text?.trim()) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const existing = msgTranslations[msg.id];
+    if (existing?.loading) return;
+    if (existing?.text) {
+      setMsgTranslations((prev) => ({
+        ...prev,
+        [msg.id]: { ...existing, showing: !existing.showing },
+      }));
+      return;
+    }
+    setMsgTranslations((prev) => ({
+      ...prev,
+      [msg.id]: { text: '', showing: false, loading: true },
+    }));
+    try {
+      const res = await api.translateText(msg.text, prefs.language);
+      setMsgTranslations((prev) => ({
+        ...prev,
+        [msg.id]: { text: res.translatedText, showing: true, loading: false },
+      }));
+    } catch {
+      setMsgTranslations((prev) => {
+        const next = { ...prev };
+        delete next[msg.id];
+        return next;
+      });
+      toast('Could not translate message');
+    }
+  };
 
   // Fetch target user profile if not fully loaded
   useEffect(() => {
@@ -352,8 +394,26 @@ export default function ChatScreen() {
               const isMine = item.mine;
               const hasLikes = (item.likesCount || 0) > 0 || Boolean(item.liked);
 
+              const msgTr = msgTranslations[item.id];
               const actionIcons = (
                 <View style={styles.msgQuickActions}>
+                  {Boolean(item.text?.trim()) && (
+                    <Pressable
+                      onPress={() => handleToggleTranslateMessage(item)}
+                      hitSlop={8}
+                      style={styles.msgActionIconBtn}
+                      accessibilityLabel="Translate message"
+                    >
+                      {msgTr?.loading ? (
+                        <ActivityIndicator size={12} color={colors.brand} />
+                      ) : (
+                        <Languages
+                          size={14}
+                          color={msgTr?.showing ? colors.brand : colors.muted}
+                        />
+                      )}
+                    </Pressable>
+                  )}
                   <Pressable
                     onPress={() => handleStartReply(item)}
                     hitSlop={8}
@@ -436,14 +496,33 @@ export default function ChatScreen() {
 
                       {/* Text Message */}
                       {item.text ? (
-                        <Text
-                          style={[
-                            styles.msgText,
-                            { color: isMine ? '#ffffff' : colors.ink },
-                          ]}
-                        >
-                          {item.text}
-                        </Text>
+                        <View>
+                          <Text
+                            style={[
+                              styles.msgText,
+                              { color: isMine ? '#ffffff' : colors.ink },
+                            ]}
+                          >
+                            {msgTr?.showing ? msgTr.text : item.text}
+                          </Text>
+                          {msgTr?.showing && (
+                            <Pressable
+                              onPress={() => handleToggleTranslateMessage(item)}
+                              hitSlop={6}
+                              style={{ marginTop: 4 }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: '700',
+                                  color: isMine ? 'rgba(255,255,255,0.8)' : colors.brand,
+                                }}
+                              >
+                                {t('translate.translated')} · {t('translate.seeOriginal')}
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
                       ) : null}
 
                     {/* Image or Shared Playable Video Card */}

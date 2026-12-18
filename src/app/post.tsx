@@ -40,6 +40,7 @@ import { defaultEdit } from '../data/mediaFilters';
 import { categories as discoverCategories } from '../data/discover';
 import { useApp } from '../contexts/AppContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { useUpload } from '../contexts/UploadContext';
 import { EditedMedia, EffectId } from '../types/media';
 import { api } from '../services/api/client';
@@ -98,6 +99,7 @@ const popularLocations = [
 
 export default function PostCreateScreen() {
   const { colors } = useTheme();
+  const { t } = usePreferences();
   const { toast } = useApp();
   const { startUpload, preUploadVideo } = useUpload();
   const insets = useSafeAreaInsets();
@@ -520,7 +522,7 @@ export default function PostCreateScreen() {
           <X size={22} color={colors.ink} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.ink }]}>
-          {params.draftId ? 'Edit draft' : 'New post'}
+          {params.draftId ? t('post.editDraft') : t('post.newPost')}
         </Text>
         <View style={styles.headerRight}>
           {isKeyboardVisible ? (
@@ -544,7 +546,7 @@ export default function PostCreateScreen() {
                 !media.src && { opacity: 0.5 },
               ]}
             >
-              <Text style={styles.headerPostBtnText}>Post</Text>
+              <Text style={styles.headerPostBtnText}>{t('post.post')}</Text>
             </Pressable>
           )}
         </View>
@@ -566,7 +568,7 @@ export default function PostCreateScreen() {
             <View style={styles.topRow}>
               <TextInput
                 multiline
-                placeholder="Say something about this. Add #hashtags to help people find it."
+                placeholder={t('post.captionPlaceholder')}
                 placeholderTextColor={colors.muted}
                 value={caption}
                 onChangeText={setCaption}
@@ -596,7 +598,7 @@ export default function PostCreateScreen() {
                   )}
                   <View style={styles.editBadge}>
                     <Text style={styles.editBadgeText}>
-                      {media.kind === 'photo' ? 'Edit photo' : 'Edit video'}
+                      {media.kind === 'photo' ? t('post.editPhoto') : t('post.editVideo')}
                     </Text>
                   </View>
                 </Pressable>
@@ -608,7 +610,7 @@ export default function PostCreateScreen() {
                     >
                       <ImagePlus size={12} color={colors.brand} />
                       <Text style={[styles.coverBtnText, { color: colors.ink }]} numberOfLines={1}>
-                        {customThumbnail ? 'Change cover' : 'Select cover'}
+                        {customThumbnail ? t('post.changeCover') : t('post.selectCover')}
                       </Text>
                     </Pressable>
                     {customThumbnail && (
@@ -635,7 +637,7 @@ export default function PostCreateScreen() {
                 style={styles.quickTagBtn}
               >
                 <Hash size={16} color={colors.brand} />
-                <Text style={[styles.quickTagText, { color: colors.ink }]}>Hashtags</Text>
+                <Text style={[styles.quickTagText, { color: colors.ink }]}>{t('post.hashtags')}</Text>
               </Pressable>
               <Pressable
                 onPress={() => setTagModalOpen(true)}
@@ -643,7 +645,7 @@ export default function PostCreateScreen() {
               >
                 <AtSign size={16} color={colors.brand} />
                 <Text style={[styles.quickTagText, { color: colors.ink }]}>
-                  Tag people {taggedPeople.length > 0 ? `(${taggedPeople.length})` : ''}
+                  {t('post.tagPeople')} {taggedPeople.length > 0 ? `(${taggedPeople.length})` : ''}
                 </Text>
               </Pressable>
             </View>
@@ -684,7 +686,7 @@ export default function PostCreateScreen() {
             {/* #25: Category Selection Chips */}
             <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 }}>
               <Text style={{ fontSize: 13, fontWeight: '700', color: colors.ink, marginBottom: 8 }}>
-                Categories (up to 3)
+                {t('post.categories')}
               </Text>
               <ScrollView
                 horizontal

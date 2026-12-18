@@ -49,7 +49,7 @@ export function CommentsSheet({
   onCommentCountSync,
 }: CommentsSheetProps) {
   const { colors } = useTheme();
-  const { t } = usePreferences();
+  const { prefs, t } = usePreferences();
   const { guard, user: authUser, signedIn, toast } = useApp();
   const [draft, setDraft] = useState('');
   const [list, setList] = useState<Comment[]>([]);
@@ -62,6 +62,45 @@ export function CommentsSheet({
     targetUserId: string;
     parentRootId?: string;
   } | null>(null);
+  const [commentTranslations, setCommentTranslations] = useState<
+    Record<string, { text: string; showing: boolean; loading?: boolean }>
+  >({});
+
+  useEffect(() => {
+    setCommentTranslations({});
+  }, [prefs.language]);
+
+  const handleToggleTranslateComment = async (id: string, originalText: string) => {
+    if (!originalText?.trim()) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const existing = commentTranslations[id];
+    if (existing?.loading) return;
+    if (existing?.text) {
+      setCommentTranslations((prev) => ({
+        ...prev,
+        [id]: { ...existing, showing: !existing.showing },
+      }));
+      return;
+    }
+    setCommentTranslations((prev) => ({
+      ...prev,
+      [id]: { text: '', showing: false, loading: true },
+    }));
+    try {
+      const res = await api.translateText(originalText, prefs.language);
+      setCommentTranslations((prev) => ({
+        ...prev,
+        [id]: { text: res.translatedText, showing: true, loading: false },
+      }));
+    } catch {
+      setCommentTranslations((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      toast('Could not translate comment');
+    }
+  };
 
   useEffect(() => {
     if (authUser?.id && authUser?.username) {
@@ -474,7 +513,11 @@ export function CommentsSheet({
                         </View>
                       )}
                     </View>
-                    <Text style={[styles.commentText, { color: colors.ink }]}>{item.text}</Text>
+                    <Text style={[styles.commentText, { color: colors.ink }]}>
+                      {commentTranslations[item.id]?.showing
+                        ? commentTranslations[item.id].text
+                        : item.text}
+                    </Text>
                     <View style={styles.metaRow}>
                       <Text style={[styles.metaTime, { color: colors.muted }]}>{item.time}</Text>
                       <Pressable
@@ -482,6 +525,18 @@ export function CommentsSheet({
                       >
                         <Text style={[styles.replyBtn, { color: colors.muted }]}>
                           {t('comments.reply') || 'Reply'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleToggleTranslateComment(item.id, item.text)}
+                        hitSlop={8}
+                      >
+                        <Text style={[styles.replyBtn, { color: colors.brand }]}>
+                          {commentTranslations[item.id]?.loading
+                            ? t('translate.translating')
+                            : commentTranslations[item.id]?.showing
+                            ? t('translate.seeOriginal')
+                            : t('translate.translate')}
                         </Text>
                       </Pressable>
                       {hasReplies && (
@@ -527,8 +582,23 @@ export function CommentsSheet({
                                   {replyUser.username}
                                 </Text>
                                 <Text style={[styles.commentText, { color: colors.ink }]}>
-                                  {reply.text}
+                                  {commentTranslations[reply.id]?.showing
+                                    ? commentTranslations[reply.id].text
+                                    : reply.text}
                                 </Text>
+                                <Pressable
+                                  onPress={() => handleToggleTranslateComment(reply.id, reply.text)}
+                                  hitSlop={8}
+                                  style={{ marginTop: 2, alignSelf: 'flex-start' }}
+                                >
+                                  <Text style={[styles.replyBtn, { color: colors.brand, fontSize: 11 }]}>
+                                    {commentTranslations[reply.id]?.loading
+                                      ? t('translate.translating')
+                                      : commentTranslations[reply.id]?.showing
+                                      ? t('translate.seeOriginal')
+                                      : t('translate.translate')}
+                                  </Text>
+                                </Pressable>
                               </View>
                               {isMyComment(reply.userId) ? (
                                 <Pressable

@@ -223,7 +223,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['left', 'right']}>
-      <SettingsHeader title="Settings and privacy" onBack={() => router.back()} />
+      <SettingsHeader title={t('settings.title')} onBack={() => router.back()} />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -256,44 +256,44 @@ export default function SettingsScreen() {
 
         {/* ACCOUNT SECTION */}
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>
-          ACCOUNT
+          {t('settings.account').toUpperCase()}
         </Text>
         <View style={styles.sectionCard}>
           {renderSettingRow({
             icon: User,
-            label: 'Account',
+            label: t('settings.account'),
             onPress: () => router.push('/account' as any),
           })}
           {renderSettingRow({
             icon: Lock,
-            label: 'Privacy',
+            label: t('settings.privacy'),
             onPress: () => setActiveSubscreen('privacy'),
           })}
           {renderSettingRow({
             icon: ShieldCheck,
-            label: 'Security',
+            label: t('settings.security'),
             onPress: () => setActiveSubscreen('security'),
           })}
           {renderSettingRow({
             icon: Bell,
-            label: 'Notifications',
+            label: t('settings.notifications'),
             onPress: () => setActiveSubscreen('notifications'),
           })}
         </View>
 
         {/* CONTENT AND EXPERIENCE SECTION */}
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>
-          CONTENT AND EXPERIENCE
+          {t('settings.contentDisplay').toUpperCase()}
         </Text>
         <View style={styles.sectionCard}>
           {renderSettingRow({
             icon: SlidersHorizontal,
-            label: 'Content preferences',
+            label: t('settings.contentPrefs'),
             onPress: () => setActiveSubscreen('content'),
           })}
           {renderSettingRow({
             icon: Palette,
-            label: 'Appearance',
+            label: t('settings.darkMode'),
             value:
               preference === 'system'
                 ? 'System'
@@ -304,7 +304,7 @@ export default function SettingsScreen() {
           })}
           {renderSettingRow({
             icon: Globe,
-            label: t('settings.language') || 'Language',
+            label: t('settings.language'),
             value: `${languageName(prefs.language)}${
               prefs.autoLanguage ? ' · Auto' : ''
             }`,
@@ -312,24 +312,24 @@ export default function SettingsScreen() {
           })}
           {renderSettingRow({
             icon: AccessibilityIcon,
-            label: 'Accessibility',
+            label: t('settings.accessibility'),
             onPress: () => setActiveSubscreen('accessibility'),
           })}
           {renderSettingRow({
             icon: Database,
-            label: 'Data and storage',
+            label: t('settings.dataStorage'),
             onPress: () => setActiveSubscreen('data'),
           })}
         </View>
 
         {/* YOUR CONTENT SECTION */}
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>
-          YOUR CONTENT
+          {t('profile.drafts').toUpperCase()} & {t('discover.videos').toUpperCase()}
         </Text>
         <View style={styles.sectionCard}>
           {renderSettingRow({
             icon: Bookmark,
-            label: 'Saved',
+            label: t('feed.save'),
             onPress: () => setActiveSubscreen('saved'),
           })}
           {renderSettingRow({
@@ -339,24 +339,24 @@ export default function SettingsScreen() {
           })}
           {renderSettingRow({
             icon: Video,
-            label: 'Creator tools',
+            label: t('settings.creatorStudio'),
             onPress: () => router.push('/studio' as any),
           })}
         </View>
 
         {/* SUPPORT AND ABOUT SECTION */}
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>
-          SUPPORT AND ABOUT
+          {t('settings.supportLegal').toUpperCase()}
         </Text>
         <View style={styles.sectionCard}>
           {renderSettingRow({
             icon: LifeBuoy,
-            label: 'Safety Center',
+            label: t('settings.safetyCenter'),
             onPress: () => setActiveSubscreen('safety'),
           })}
           {renderSettingRow({
             icon: HelpCircle,
-            label: 'Help Center',
+            label: t('settings.helpCenter'),
             onPress: () => setActiveSubscreen('help'),
           })}
           {renderSettingRow({
@@ -366,12 +366,12 @@ export default function SettingsScreen() {
           })}
           {renderSettingRow({
             icon: FileText,
-            label: 'Legal',
+            label: t('settings.legal'),
             onPress: () => setActiveSubscreen('legal'),
           })}
           {renderSettingRow({
             icon: Info,
-            label: 'About LaughHaus',
+            label: t('settings.about'),
             onPress: () => setAboutOpen(true),
           })}
         </View>
@@ -388,7 +388,7 @@ export default function SettingsScreen() {
               ]}
             >
               <Text style={[styles.logoutText, { color: colors.brand }]}>
-                Log out
+                {t('settings.logout')}
               </Text>
             </Pressable>
           </View>

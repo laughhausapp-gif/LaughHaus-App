@@ -1140,6 +1140,55 @@ export class ApiClient {
   public async getUserStories(userId: string) {
     return this.request<any[]>(`/stories/${encodeURIComponent(userId)}`);
   }
+
+  // --- On-Demand & UI Translation (cached backend proxy) ---
+  private translationCache = new Map<string, { translatedText: string; detectedSourceLang?: string }>();
+
+  public async translateText(
+    text: string,
+    targetLang: string,
+    sourceLang?: string,
+  ): Promise<{ translatedText: string; detectedSourceLang?: string }> {
+    const clean = String(text ?? '');
+    if (!clean.trim()) return { translatedText: clean };
+    const cacheKey = `${sourceLang || 'auto'}::${targetLang}::${clean}`;
+    const hit = this.translationCache.get(cacheKey);
+    if (hit) return hit;
+
+    const res = await this.request<{
+      targetLang: string;
+      translatedText: string;
+      detectedSourceLang?: string;
+    }>('/translate', {
+      method: 'POST',
+      body: JSON.stringify({ text: clean, targetLang, ...(sourceLang ? { sourceLang } : {}) }),
+    });
+
+    const result = {
+      translatedText: res?.translatedText ?? clean,
+      detectedSourceLang: res?.detectedSourceLang,
+    };
+    this.translationCache.set(cacheKey, result);
+    return result;
+  }
+
+  public async translateBatch(
+    texts: string[],
+    targetLang: string,
+    sourceLang?: string,
+  ): Promise<{ translatedText: string; detectedSourceLang?: string }[]> {
+    if (!Array.isArray(texts) || texts.length === 0) return [];
+    const res = await this.request<{
+      targetLang: string;
+      translations: { translatedText: string; detectedSourceLang?: string }[];
+    }>('/translate', {
+      method: 'POST',
+      body: JSON.stringify({ texts, targetLang, ...(sourceLang ? { sourceLang } : {}) }),
+    });
+    return Array.isArray(res?.translations)
+      ? res.translations
+      : texts.map((t) => ({ translatedText: t }));
+  }
 }
 
 export const api = new ApiClient();

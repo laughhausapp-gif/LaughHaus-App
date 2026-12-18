@@ -1,15 +1,55 @@
-export type LangCode = 'en' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'nl' | 'tr';
+export type LangCode =
+  | 'en'
+  | 'de'
+  | 'fr'
+  | 'es'
+  | 'pt'
+  | 'it'
+  | 'nl'
+  | 'tr'
+  | 'ar'
+  | 'zh'
+  | 'hi'
+  | 'ja'
+  | 'ko'
+  | 'ru'
+  | 'pl'
+  | 'sv'
+  | 'sw'
+  | 'yo'
+  | 'ig'
+  | 'ha'
+  | 'am'
+  | 'zu'
+  | 'id'
+  | 'vi';
 
-export const languages: {code: LangCode;name: string;native: string;}[] = [
-{ code: 'en', name: 'English', native: 'English' },
-{ code: 'de', name: 'German', native: 'Deutsch' },
-{ code: 'fr', name: 'French', native: 'Français' },
-{ code: 'es', name: 'Spanish', native: 'Español' },
-{ code: 'pt', name: 'Portuguese', native: 'Português' },
-{ code: 'it', name: 'Italian', native: 'Italiano' },
-{ code: 'nl', name: 'Dutch', native: 'Nederlands' },
-{ code: 'tr', name: 'Turkish', native: 'Türkçe' }];
-
+export const languages: { code: LangCode; name: string; native: string }[] = [
+  { code: 'en', name: 'English', native: 'English' },
+  { code: 'de', name: 'German', native: 'Deutsch' },
+  { code: 'fr', name: 'French', native: 'Français' },
+  { code: 'es', name: 'Spanish', native: 'Español' },
+  { code: 'pt', name: 'Portuguese', native: 'Português' },
+  { code: 'it', name: 'Italian', native: 'Italiano' },
+  { code: 'nl', name: 'Dutch', native: 'Nederlands' },
+  { code: 'tr', name: 'Turkish', native: 'Türkçe' },
+  { code: 'ar', name: 'Arabic', native: 'العربية' },
+  { code: 'zh', name: 'Chinese (Simplified)', native: '中文 (简体)' },
+  { code: 'hi', name: 'Hindi', native: 'हिन्दी' },
+  { code: 'ja', name: 'Japanese', native: '日本語' },
+  { code: 'ko', name: 'Korean', native: '한국어' },
+  { code: 'ru', name: 'Russian', native: 'Русский' },
+  { code: 'pl', name: 'Polish', native: 'Polski' },
+  { code: 'sv', name: 'Swedish', native: 'Svenska' },
+  { code: 'sw', name: 'Swahili', native: 'Kiswahili' },
+  { code: 'yo', name: 'Yoruba', native: 'Yorùbá' },
+  { code: 'ig', name: 'Igbo', native: 'Asụsụ Igbo' },
+  { code: 'ha', name: 'Hausa', native: 'Hausa' },
+  { code: 'am', name: 'Amharic', native: 'አማርኛ' },
+  { code: 'zu', name: 'Zulu', native: 'isiZulu' },
+  { code: 'id', name: 'Indonesian', native: 'Bahasa Indonesia' },
+  { code: 'vi', name: 'Vietnamese', native: 'Tiếng Việt' },
+];
 
 const byCountry: Record<LangCode, string[]> = {
   en: [],
@@ -19,7 +59,23 @@ const byCountry: Record<LangCode, string[]> = {
   pt: ['PT', 'BR', 'AO', 'MZ', 'CV', 'GW', 'ST', 'TL'],
   it: ['IT', 'SM', 'VA'],
   nl: ['NL', 'SR'],
-  tr: ['TR', 'CY']
+  tr: ['TR', 'CY'],
+  ar: ['SA', 'AE', 'EG', 'MA', 'DZ', 'TN', 'QA', 'KW', 'BH', 'OM', 'JO', 'LB', 'IQ'],
+  zh: ['CN', 'TW', 'HK', 'MO'],
+  hi: ['IN'],
+  ja: ['JP'],
+  ko: ['KR'],
+  ru: ['RU', 'BY', 'KZ'],
+  pl: ['PL'],
+  sv: ['SE'],
+  sw: ['KE', 'TZ', 'UG'],
+  yo: [],
+  ig: [],
+  ha: [],
+  am: ['ET'],
+  zu: [],
+  id: ['ID'],
+  vi: ['VN'],
 };
 
 export function languageForCountry(countryCode?: string | null): LangCode {
@@ -80,7 +136,92 @@ const en: Dict = {
   'lang.autoBody': 'Set the app language automatically based on the country you are in.',
   'lang.detected': 'Detected location',
   'lang.choose': 'Choose a language',
-  'lang.changed': 'Language changed to'
+  'lang.changed': 'Language changed to',
+  'lang.deviceLang': 'Device language',
+  'lang.deviceLangDesc': 'Automatically match your system phone language.',
+  'lang.available': 'Available languages',
+  'lang.searchPlaceholder': 'Search languages...',
+  'lang.translatingApp': 'Updating app language...',
+  'translate.seeTranslation': 'See translation',
+  'translate.seeOriginal': 'See original',
+  'translate.translating': 'Translating...',
+  'translate.translate': 'Translate',
+  'translate.translated': 'Translated',
+  'feed.yourStory': 'Your story',
+  'feed.share': 'Share',
+  'feed.repost': 'Repost',
+  'feed.save': 'Save',
+  'feed.download': 'Download',
+  'feed.report': 'Report',
+  'discover.title': 'Discover',
+  'discover.searchPlaceholder': 'Search creators, videos, hashtags...',
+  'discover.trending': 'Trending',
+  'discover.people': 'People',
+  'discover.videos': 'Videos',
+  'discover.noResults': 'No results found',
+  'inbox.messages': 'Messages',
+  'inbox.activity': 'Activity',
+  'inbox.searchMessages': 'Search messages',
+  'inbox.noMessages': 'No messages yet',
+  'inbox.typeMessage': 'Message...',
+  'inbox.send': 'Send',
+  'profile.share': 'Share profile',
+  'profile.drafts': 'Drafts',
+  'profile.shareFirstVideo': 'Share your first video',
+  'profile.shareFirstVideoDesc': 'Videos you upload or record will appear here for everyone to enjoy.',
+  'profile.createVideo': 'Create video',
+  'profile.noReposts': 'No reposts yet',
+  'profile.noLikes': 'No liked videos yet',
+  'profile.noSaved': 'Nothing saved here yet',
+  'profile.findFun': 'Find something fun',
+  'settings.account': 'Account',
+  'settings.contentDisplay': 'Content & Display',
+  'settings.supportLegal': 'Support & Legal',
+  'settings.editProfile': 'Edit profile',
+  'settings.security': 'Security',
+  'settings.privacy': 'Privacy',
+  'settings.blocked': 'Blocked accounts',
+  'settings.notifications': 'Notifications',
+  'settings.accessibility': 'Accessibility',
+  'settings.dataStorage': 'Data & storage',
+  'settings.contentPrefs': 'Content preferences',
+  'settings.creatorStudio': 'Creator Studio',
+  'settings.safetyCenter': 'Safety Center',
+  'settings.helpCenter': 'Help Center',
+  'settings.legal': 'Legal',
+  'settings.about': 'About',
+  'settings.darkMode': 'Dark mode',
+  'auth.welcomeBack': 'Welcome back',
+  'auth.signInSubtitle': 'Sign in to continue laughing with LaughHaus',
+  'auth.emailOrUsername': 'Email or username (@handle)',
+  'auth.password': 'Password',
+  'auth.signIn': 'Sign in',
+  'auth.forgotPassword': 'Forgot password?',
+  'auth.noAccount': "Don't have an account?",
+  'auth.signUp': 'Sign up',
+  'auth.createAccount': 'Create your account',
+  'auth.haveAccount': 'Already have an account?',
+  'post.newPost': 'New post',
+  'post.editDraft': 'Edit draft',
+  'post.post': 'Post',
+  'post.saveDraft': 'Save Draft',
+  'post.captionPlaceholder': 'Say something about this. Add #hashtags to help people find it.',
+  'post.hashtags': 'Hashtags',
+  'post.tagPeople': 'Tag people',
+  'post.categories': 'Categories (up to 3)',
+  'post.addLocation': 'Add location',
+  'post.audience': 'Audience',
+  'post.allowComments': 'Allow comments',
+  'post.allowReposts': 'Allow reposts',
+  'post.allowDownloads': 'Allow downloads',
+  'post.selectCover': 'Select cover',
+  'post.changeCover': 'Change cover',
+  'post.editVideo': 'Edit video',
+  'post.editPhoto': 'Edit photo',
+  'comments.noComments': 'No comments yet',
+  'comments.beFirst': 'Be the first to say something!',
+  'comments.delete': 'Delete',
+  'comments.report': 'Report',
 };
 
 const de: Dict = {
@@ -407,4 +548,13 @@ const tr: Dict = {
   'lang.changed': 'Dil değiştirildi:'
 };
 
-export const translations: Record<LangCode, Dict> = { en, de, fr, es, pt, it, nl, tr };
+export const translations: Partial<Record<LangCode, Dict>> & { en: Dict } = {
+  en,
+  de,
+  fr,
+  es,
+  pt,
+  it,
+  nl,
+  tr,
+};

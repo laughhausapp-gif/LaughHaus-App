@@ -191,7 +191,7 @@ export default function InboxScreen() {
               style={[styles.markAllBtn, activities.length === 0 && { opacity: 0.5 }]}
             >
               <CheckCheck size={18} color={colors.brand} />
-              <Text style={[styles.markAllText, { color: colors.brand }]}>Mark read</Text>
+              <Text style={[styles.markAllText, { color: colors.brand }]}>{t('notif.markAll')}</Text>
             </Pressable>
           ) : (
             <Pressable
@@ -228,7 +228,7 @@ export default function InboxScreen() {
               tab === 'messages' && { fontWeight: '700' },
             ]}
           >
-            Direct Messages
+            {t('inbox.messages')}
           </Text>
         </Pressable>
 
@@ -249,7 +249,7 @@ export default function InboxScreen() {
               tab === 'activity' && { fontWeight: '700' },
             ]}
           >
-            Activities {unreadCount > 0 ? `(${unreadCount})` : ''}
+            {t('inbox.activity')} {unreadCount > 0 ? `(${unreadCount})` : ''}
           </Text>
         </Pressable>
       </View>

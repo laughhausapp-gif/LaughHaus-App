@@ -11,6 +11,9 @@ import React, {
 import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LangCode, languages, languageForCountry, translations } from '../data/i18n';
+import { api } from '../services/api/client';
+
+const UI_TRANSLATION_CACHE_PREFIX = '@laughhaus_ui_i18n_v1_';
 
 const SUPPORTED_LANGS = new Set<LangCode>(languages.map((l) => l.code));
 
@@ -120,9 +123,10 @@ interface PreferencesValue {
   setAutoLanguage: (value: boolean) => void;
   applyCountry: (iso: string, name: string) => void;
   detecting: boolean;
+  translatingUi: boolean;
   autoChange: { language: LangCode; country: string } | null;
   clearAutoChange: () => void;
-  t: (key: string) => string;
+  t: (key: string, fallback?: string) => string;
 }
 
 const PreferencesContext = createContext<PreferencesValue | null>(null);
@@ -162,6 +166,8 @@ async function detectCountry(): Promise<{ code: string; name: string } | null> {
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<Preferences>(defaults);
   const [detecting, setDetecting] = useState(false);
+  const [translatingUi, setTranslatingUi] = useState(false);
+  const [dynamicDict, setDynamicDict] = useState<Record<string, string>>({});
   const [autoChange, setAutoChange] = useState<PreferencesValue['autoChange']>(null);
   const detected = useRef(false);
 
@@ -283,9 +289,79 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [runDetection]
   );
 
+  // Dynamically fetch & cache translated UI dictionary for any selected non-English language
+  useEffect(() => {
+    const lang = prefs.language;
+    if (!lang || lang === 'en') {
+      setDynamicDict({});
+      setTranslatingUi(false);
+      return;
+    }
+
+    let cancelled = false;
+    const cacheKey = `${UI_TRANSLATION_CACHE_PREFIX}${lang}`;
+
+    (async () => {
+      let cached: Record<string, string> = {};
+      try {
+        const raw = await AsyncStorage.getItem(cacheKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            cached = parsed;
+          }
+        }
+      } catch {}
+
+      if (!cancelled) {
+        setDynamicDict(cached);
+      }
+
+      const staticPack = translations[lang] || {};
+      const enEntries = Object.entries(translations.en);
+      const missingKeys: string[] = [];
+      const missingTexts: string[] = [];
+
+      for (const [k, enVal] of enEntries) {
+        if (!staticPack[k] && !cached[k]) {
+          missingKeys.push(k);
+          missingTexts.push(enVal);
+        }
+      }
+
+      if (missingKeys.length === 0) return;
+
+      if (!cancelled) setTranslatingUi(true);
+      try {
+        const translated = await api.translateBatch(missingTexts, lang, 'en');
+        if (cancelled) return;
+        const merged: Record<string, string> = { ...cached };
+        missingKeys.forEach((k, idx) => {
+          const val = translated[idx]?.translatedText;
+          if (val) merged[k] = val;
+        });
+        setDynamicDict(merged);
+        AsyncStorage.setItem(cacheKey, JSON.stringify(merged)).catch(() => {});
+      } catch (err) {
+        console.warn(`Dynamic UI translation for ${lang} failed:`, err);
+      } finally {
+        if (!cancelled) setTranslatingUi(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [prefs.language]);
+
   const t = useCallback(
-    (key: string) => translations[prefs.language]?.[key] ?? translations.en[key] ?? key,
-    [prefs.language]
+    (key: string, fallback?: string) =>
+      dynamicDict[key] ??
+      translations[prefs.language]?.[key] ??
+      translations.en[key] ??
+      fallback ??
+      key,
+    [prefs.language, dynamicDict]
   );
 
   const value = useMemo(
@@ -297,11 +373,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setAutoLanguage,
       applyCountry,
       detecting,
+      translatingUi,
       autoChange,
       clearAutoChange: () => setAutoChange(null),
       t,
     }),
-    [prefs, setPref, setNotification, setLanguage, setAutoLanguage, applyCountry, detecting, autoChange, t]
+    [prefs, setPref, setNotification, setLanguage, setAutoLanguage, applyCountry, detecting, translatingUi, autoChange, t]
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
