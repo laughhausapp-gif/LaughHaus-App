@@ -409,14 +409,23 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       console.warn('Background upload failed:', err?.message || err);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
 
-      const friendlyError =
-        err?.message?.toLowerCase().includes('network') || err?.message?.toLowerCase().includes('timed out')
-          ? 'Connection interrupted. Tap Retry to resume.'
-          : err?.message || 'Upload failed. Tap Retry to resume.';
+      const lowerMsg = String(err?.message || '').toLowerCase();
+      const isModerationBlock =
+        lowerMsg.includes('community guidelines') || lowerMsg.includes('violates');
+
+      if (isModerationBlock) {
+        checkpointsRef.current.delete(task.id);
+      }
+
+      const friendlyError = isModerationBlock
+        ? err?.message
+        : lowerMsg.includes('network') || lowerMsg.includes('timed out')
+        ? 'Connection interrupted. Tap Retry to resume.'
+        : err?.message || 'Upload failed. Tap Retry to resume.';
 
       updateTask(task.id, {
         status: 'failed',
-        statusText: 'Upload paused',
+        statusText: isModerationBlock ? 'Post blocked' : 'Upload paused',
         error: friendlyError,
       });
 

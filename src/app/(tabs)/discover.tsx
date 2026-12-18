@@ -117,7 +117,7 @@ export default function DiscoverScreen() {
         >
           <Search size={18} color={colors.muted} />
           <Text style={[styles.searchPlaceholder, { color: colors.muted }]}>
-            Search creators, hashtags, sounds...
+            {t('discover.searchPlaceholder')}
           </Text>
         </Pressable>
       </View>
@@ -203,7 +203,9 @@ export default function DiscoverScreen() {
         {trendingCreators.length > 0 && (
           <>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.ink }]}>Trending Creators</Text>
+              <Text style={[styles.sectionTitle, { color: colors.ink }]}>
+                {t('discover.trending')} · {t('discover.people')}
+              </Text>
               <Pressable
                 onPress={() => router.push('/search' as any)}
                 style={styles.seeAllBtn}
@@ -249,7 +251,9 @@ export default function DiscoverScreen() {
         {feedVideos.length > 0 && (
           <>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.ink }]}>Trending Videos</Text>
+              <Text style={[styles.sectionTitle, { color: colors.ink }]}>
+                {t('discover.trending')} · {t('discover.videos')}
+              </Text>
             </View>
             <View style={styles.videoGrid}>
               {feedVideos.map((item) => (

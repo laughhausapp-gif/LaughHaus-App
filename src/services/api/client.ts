@@ -778,9 +778,18 @@ export class ApiClient {
                 const parsed = JSON.parse(uploadResult.body);
                 if (parsed.message) msg = parsed.message;
               } catch {}
+              // Do not retry/fallback on 4xx client, moderation, or auth rejections
+              if (uploadResult.status >= 400 && uploadResult.status < 500) {
+                const clientErr: any = new Error(msg);
+                clientErr.noRetry = true;
+                throw clientErr;
+              }
               console.warn('uploadAsync returned non-2xx status, trying XMLHttpRequest fallback:', msg);
             }
           } catch (uploadAsyncErr: any) {
+            if (uploadAsyncErr?.noRetry) {
+              throw uploadAsyncErr;
+            }
             console.warn(
               'FileSystem.uploadAsync failed, falling back to XMLHttpRequest:',
               uploadAsyncErr?.message || uploadAsyncErr
@@ -843,13 +852,22 @@ export class ApiClient {
       } catch (err: any) {
         lastError = err;
         console.warn(`Upload attempt failed to ${uploadUrl}:`, err?.message || err);
-        // If it was an authentication or validation error from server, throw immediately
+        // If it was an authentication, moderation, or 4xx validation error from server, throw immediately
+        if (err?.noRetry) {
+          throw err;
+        }
         if (
           err?.message?.includes('401') ||
           err?.message?.includes('Unauthorized') ||
           err?.message?.includes('You must be signed in')
         ) {
           throw new Error('Your session has expired. Please sign in again.');
+        }
+        if (
+          err?.message?.toLowerCase().includes('community guidelines') ||
+          err?.message?.toLowerCase().includes('violates')
+        ) {
+          throw err;
         }
       }
     }
