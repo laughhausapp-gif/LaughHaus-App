@@ -20,6 +20,9 @@ import {
   Image as ImageIcon,
   Play,
   Pause,
+  Heart,
+  CornerUpLeft,
+  X,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
@@ -54,6 +57,8 @@ export default function ChatScreen() {
   );
 
   const flatListRef = useRef<FlatList>(null);
+  const inputRef = useRef<TextInput>(null);
+  const lastTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
   const targetId = params.targetUserId || params.id || 'c1';
   const fallbackUser = getUser(targetId);
 
@@ -69,6 +74,7 @@ export default function ChatScreen() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
 
   // Fetch target user profile if not fully loaded
   useEffect(() => {
@@ -97,8 +103,13 @@ export default function ChatScreen() {
         setChatMessages((prev) => {
           if (
             prev.length === res.messages.length &&
-            prev[prev.length - 1]?.id === res.messages[res.messages.length - 1]?.id &&
-            prev[prev.length - 1]?.text === res.messages[res.messages.length - 1]?.text
+            prev.every(
+              (m, i) =>
+                m.id === res.messages[i]?.id &&
+                m.text === res.messages[i]?.text &&
+                Boolean(m.liked) === Boolean(res.messages[i]?.liked) &&
+                (m.likesCount || 0) === (res.messages[i]?.likesCount || 0)
+            )
           ) {
             return prev;
           }
@@ -130,9 +141,71 @@ export default function ChatScreen() {
     return () => clearInterval(interval);
   }, [loadChat]);
 
+  const getMessageSnippet = (msg: Message): string => {
+    if (msg.text?.trim()) return msg.text.trim();
+    if (msg.imageUrl) return '📷 Photo';
+    if (msg.audioUrl) return '🎤 Voice message';
+    return 'Message';
+  };
+
+  const handleStartReply = (msg: Message) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setReplyingTo(msg);
+    setTimeout(() => inputRef.current?.focus(), 80);
+  };
+
+  const handleToggleLike = async (msg: Message) => {
+    if (!msg.id || msg.id.startsWith('m_')) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const wasLiked = Boolean(msg.liked);
+    const nextLiked = !wasLiked;
+    const nextCount = Math.max(0, (msg.likesCount || 0) + (nextLiked ? 1 : -1));
+
+    setChatMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, liked: nextLiked, likesCount: nextCount } : m))
+    );
+
+    try {
+      const res = await api.toggleMessageLike(msg.id);
+      if (res) {
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === msg.id ? { ...m, liked: res.liked, likesCount: res.likesCount } : m
+          )
+        );
+      }
+    } catch {
+      // Revert optimistic update on error
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id ? { ...m, liked: wasLiked, likesCount: msg.likesCount || 0 } : m
+        )
+      );
+    }
+  };
+
+  const handleBubbleTap = (msg: Message) => {
+    const now = Date.now();
+    if (lastTapRef.current.id === msg.id && now - lastTapRef.current.time < 320) {
+      lastTapRef.current = { id: '', time: 0 };
+      handleToggleLike(msg);
+    } else {
+      lastTapRef.current = { id: msg.id, time: now };
+    }
+  };
+
   const handleSend = async () => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+
+    const activeReply = replyingTo;
+    const replyPayload = activeReply
+      ? {
+          replyToId: activeReply.id,
+          replyToText: getMessageSnippet(activeReply),
+          replyToSenderName: activeReply.mine ? 'You' : peerUser.name || peerUser.username,
+        }
+      : {};
 
     const tempId = `m_${Date.now()}`;
     const newMsg: Message = {
@@ -142,10 +215,14 @@ export default function ChatScreen() {
       text: trimmed,
       time: 'Just now',
       mine: true,
+      liked: false,
+      likesCount: 0,
+      ...replyPayload,
     };
 
     setChatMessages((prev) => [...prev, newMsg]);
     setText('');
+    setReplyingTo(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
     // Scroll to bottom
@@ -158,6 +235,7 @@ export default function ChatScreen() {
       const res = await api.sendMessage({
         receiverId: peerUser.id || targetId,
         text: trimmed,
+        ...replyPayload,
       });
       if (res?.id) {
         setChatMessages((prev) =>
@@ -272,35 +350,101 @@ export default function ChatScreen() {
             onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
             renderItem={({ item }) => {
               const isMine = item.mine;
+              const hasLikes = (item.likesCount || 0) > 0 || Boolean(item.liked);
+
+              const actionIcons = (
+                <View style={styles.msgQuickActions}>
+                  <Pressable
+                    onPress={() => handleStartReply(item)}
+                    hitSlop={8}
+                    style={styles.msgActionIconBtn}
+                    accessibilityLabel="Reply to message"
+                  >
+                    <CornerUpLeft size={14} color={colors.muted} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => handleToggleLike(item)}
+                    hitSlop={8}
+                    style={styles.msgActionIconBtn}
+                    accessibilityLabel={item.liked ? 'Unlike message' : 'Like message'}
+                  >
+                    <Heart
+                      size={14}
+                      color={item.liked ? colors.brand : colors.muted}
+                      fill={item.liked ? colors.brand : 'none'}
+                    />
+                  </Pressable>
+                </View>
+              );
 
               return (
                 <View
                   style={[
                     styles.msgRow,
                     isMine ? styles.msgRowMine : styles.msgRowOther,
+                    hasLikes && { marginBottom: 8 },
                   ]}
                 >
                   {!isMine && <Avatar src={peerUser.avatar} size={28} />}
+                  {isMine && actionIcons}
 
-                  <View
-                    style={[
-                      styles.bubble,
-                      isMine
-                        ? [styles.bubbleMine, { backgroundColor: colors.brand }]
-                        : [styles.bubbleOther, { backgroundColor: colors.surface2 }],
-                    ]}
-                  >
-                    {/* Text Message */}
-                    {item.text ? (
-                      <Text
-                        style={[
-                          styles.msgText,
-                          { color: isMine ? '#ffffff' : colors.ink },
-                        ]}
-                      >
-                        {item.text}
-                      </Text>
-                    ) : null}
+                  <View style={styles.bubbleWrap}>
+                    <Pressable
+                      onPress={() => handleBubbleTap(item)}
+                      onLongPress={() => handleStartReply(item)}
+                      delayLongPress={300}
+                      style={[
+                        styles.bubble,
+                        isMine
+                          ? [styles.bubbleMine, { backgroundColor: colors.brand }]
+                          : [styles.bubbleOther, { backgroundColor: colors.surface2 }],
+                      ]}
+                    >
+                      {/* Quoted Reply Block */}
+                      {item.replyToText ? (
+                        <View
+                          style={[
+                            styles.quotedReply,
+                            {
+                              backgroundColor: isMine
+                                ? 'rgba(0,0,0,0.18)'
+                                : 'rgba(128,128,128,0.14)',
+                              borderLeftColor: isMine ? '#ffffff' : colors.brand,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.quotedReplyAuthor,
+                              { color: isMine ? 'rgba(255,255,255,0.9)' : colors.brand },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {item.replyToSenderName || 'Reply'}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.quotedReplyText,
+                              { color: isMine ? 'rgba(255,255,255,0.8)' : colors.muted },
+                            ]}
+                            numberOfLines={2}
+                          >
+                            {item.replyToText}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {/* Text Message */}
+                      {item.text ? (
+                        <Text
+                          style={[
+                            styles.msgText,
+                            { color: isMine ? '#ffffff' : colors.ink },
+                          ]}
+                        >
+                          {item.text}
+                        </Text>
+                      ) : null}
 
                     {/* Image or Shared Playable Video Card */}
                     {item.imageUrl ? (() => {
@@ -409,15 +553,37 @@ export default function ChatScreen() {
                       </Pressable>
                     ) : null}
 
-                    <Text
-                      style={[
-                        styles.msgTime,
-                        { color: isMine ? 'rgba(255,255,255,0.6)' : colors.muted },
-                      ]}
-                    >
-                      {formatMessageTime(item.time)}
-                    </Text>
+                      <Text
+                        style={[
+                          styles.msgTime,
+                          { color: isMine ? 'rgba(255,255,255,0.6)' : colors.muted },
+                        ]}
+                      >
+                        {formatMessageTime(item.time)}
+                      </Text>
+                    </Pressable>
+
+                    {/* Heart Reaction Badge */}
+                    {hasLikes && (
+                      <Pressable
+                        onPress={() => handleToggleLike(item)}
+                        style={[
+                          styles.likePill,
+                          isMine ? styles.likePillMine : styles.likePillOther,
+                          { backgroundColor: colors.surface, borderColor: colors.line },
+                        ]}
+                      >
+                        <Heart size={11} color={colors.brand} fill={colors.brand} />
+                        {(item.likesCount || 0) > 1 && (
+                          <Text style={[styles.likePillCount, { color: colors.ink }]}>
+                            {item.likesCount}
+                          </Text>
+                        )}
+                      </Pressable>
+                    )}
                   </View>
+
+                  {!isMine && actionIcons}
                 </View>
               );
             }}
@@ -438,6 +604,34 @@ export default function ChatScreen() {
           />
         )}
 
+        {/* Reply Preview Banner */}
+        {replyingTo && (
+          <View
+            style={[
+              styles.replyPreviewBar,
+              { backgroundColor: colors.surface, borderTopColor: colors.line },
+            ]}
+          >
+            <View style={[styles.replyPreviewAccent, { backgroundColor: colors.brand }]} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.replyPreviewAuthor, { color: colors.brand }]} numberOfLines={1}>
+                Replying to {replyingTo.mine ? 'yourself' : peerUser.name || `@${peerUser.username}`}
+              </Text>
+              <Text style={[styles.replyPreviewText, { color: colors.muted }]} numberOfLines={1}>
+                {getMessageSnippet(replyingTo)}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setReplyingTo(null)}
+              hitSlop={10}
+              style={{ padding: 4 }}
+              accessibilityLabel="Cancel reply"
+            >
+              <X size={16} color={colors.muted} />
+            </Pressable>
+          </View>
+        )}
+
         {/* Input Bar */}
         <View
           style={[
@@ -454,7 +648,8 @@ export default function ChatScreen() {
           </Pressable>
 
           <TextInput
-            placeholder="Send a message..."
+            ref={inputRef}
+            placeholder={replyingTo ? 'Write a reply...' : 'Send a message...'}
             placeholderTextColor={colors.muted}
             value={text}
             onChangeText={setText}
@@ -544,11 +739,81 @@ const styles = StyleSheet.create({
   msgRowOther: {
     justifyContent: 'flex-start',
   },
+  bubbleWrap: {
+    maxWidth: '72%',
+    position: 'relative',
+  },
   bubble: {
-    maxWidth: '75%',
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 10,
+  },
+  msgQuickActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingBottom: 6,
+  },
+  msgActionIconBtn: {
+    padding: 4,
+    opacity: 0.78,
+  },
+  quotedReply: {
+    borderLeftWidth: 3,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    marginBottom: 6,
+  },
+  quotedReplyAuthor: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  quotedReplyText: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  likePill: {
+    position: 'absolute',
+    bottom: -11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  likePillMine: {
+    right: 8,
+  },
+  likePillOther: {
+    left: 8,
+  },
+  likePillCount: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  replyPreviewBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  replyPreviewAccent: {
+    width: 3,
+    height: 30,
+    borderRadius: 2,
+  },
+  replyPreviewAuthor: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  replyPreviewText: {
+    fontSize: 12,
+    marginTop: 1,
   },
   bubbleMine: {
     borderBottomRightRadius: 4,

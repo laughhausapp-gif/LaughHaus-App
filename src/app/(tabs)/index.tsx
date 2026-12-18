@@ -1,13 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Plus, Search } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Dimensions,
   FlatList,
   LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
   Pressable,
   RefreshControl,
@@ -48,6 +51,42 @@ export default function HomeScreen() {
   );
 
   const [activeTab, setActiveTab] = useState<FeedTab>('For You');
+  const [storiesVisible, setStoriesVisible] = useState(true);
+  const storiesAnim = useRef(new Animated.Value(1)).current;
+  const storiesVisibleRef = useRef(true);
+
+  const setStoriesShown = useCallback(
+    (visible: boolean) => {
+      if (storiesVisibleRef.current === visible) return;
+      storiesVisibleRef.current = visible;
+      setStoriesVisible(visible);
+      Animated.timing(storiesAnim, {
+        toValue: visible ? 1 : 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
+    },
+    [storiesAnim]
+  );
+
+  // Restore stories strip whenever the user returns to the Home tab
+  useFocusEffect(
+    useCallback(() => {
+      setStoriesShown(true);
+    }, [setStoriesShown])
+  );
+
+  const handleFeedScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      if (y > 24 && storiesVisibleRef.current) {
+        setStoriesShown(false);
+      } else if (y <= 12 && !storiesVisibleRef.current) {
+        setStoriesShown(true);
+      }
+    },
+    [setStoriesShown]
+  );
   const [activeIndex, setActiveIndex] = useState(0);
   const [feedHeight, setFeedHeight] = useState(WINDOW_HEIGHT - 80);
   const flatListRef = useRef<FlatList<Video>>(null);
@@ -257,11 +296,12 @@ export default function HomeScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    setStoriesShown(true);
     await Promise.all([loadFeed(true), loadStories()]);
     setActiveIndex(0);
     flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
     setRefreshing(false);
-  }, [loadFeed, loadStories]);
+  }, [loadFeed, loadStories, setStoriesShown]);
 
   // Tapping Home tab refreshes & reshuffles the feed and scrolls back to top
   React.useEffect(() => {
@@ -326,6 +366,8 @@ export default function HomeScreen() {
         pagingEnabled
         disableIntervalMomentum={true}
         showsVerticalScrollIndicator={false}
+        onScroll={handleFeedScroll}
+        scrollEventThrottle={16}
         onEndReached={loadMoreFeed}
         onEndReachedThreshold={0.6}
         refreshControl={
@@ -450,7 +492,21 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {/* Stories Tray */}
+        {/* Stories Tray (hides smoothly on scroll, returns when user returns to Home) */}
+        <Animated.View
+          pointerEvents={storiesVisible ? 'auto' : 'none'}
+          style={{
+            opacity: storiesAnim,
+            transform: [
+              {
+                translateY: storiesAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-24, 0],
+                }),
+              },
+            ],
+          }}
+        >
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -534,6 +590,7 @@ export default function HomeScreen() {
               </Pressable>
             ))}
         </ScrollView>
+        </Animated.View>
       </View>
 
       {/* Sheets */}

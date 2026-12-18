@@ -654,6 +654,37 @@ export class ApiClient {
     return `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
   }
 
+  public async uploadThumbnail(fileUri: string): Promise<{ url: string }> {
+    const token = await this.getAuthToken();
+    if (!token) {
+      throw new Error('You must be signed in to upload a cover image.');
+    }
+
+    const uploadUri = await ensureReadableLocalFile(fileUri, 'jpg');
+    const uploadUrl = `${this.baseUrl}/videos/thumbnail`;
+
+    const uploadResult = await FileSystem.uploadAsync(uploadUrl, uploadUri, {
+      httpMethod: 'POST',
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: 'file',
+      mimeType: 'image/jpeg',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (uploadResult.status >= 200 && uploadResult.status < 300) {
+      return JSON.parse(uploadResult.body);
+    }
+
+    let msg = `Cover upload failed (${uploadResult.status})`;
+    try {
+      const parsed = JSON.parse(uploadResult.body);
+      if (parsed?.message) msg = parsed.message;
+    } catch {}
+    throw new Error(msg);
+  }
+
   public async uploadMediaFile(
     fileUri: string,
     kind: 'video' | 'photo',
@@ -665,6 +696,7 @@ export class ApiClient {
       destination?: string;
       mediaEdit?: any;
       duration?: number;
+      thumbnailUrl?: string;
       allowComments?: boolean;
       allowDuet?: boolean;
       allowStitch?: boolean;
@@ -689,6 +721,7 @@ export class ApiClient {
     if (extraData?.destination) parameters.destination = extraData.destination;
     if (extraData?.mediaEdit) parameters.mediaEdit = JSON.stringify(extraData.mediaEdit);
     if (extraData?.duration !== undefined) parameters.duration = String(extraData.duration);
+    if (extraData?.thumbnailUrl) parameters.thumbnailUrl = extraData.thumbnailUrl;
     if (extraData?.allowComments !== undefined) parameters.allowComments = String(extraData.allowComments);
     if (extraData?.allowDuet !== undefined) parameters.allowDuet = String(extraData.allowDuet);
     if (extraData?.allowStitch !== undefined) parameters.allowStitch = String(extraData.allowStitch);
@@ -1024,6 +1057,7 @@ export class ApiClient {
       categories?: string[];
       mentions?: string[];
       mediaEdit?: any;
+      thumbnailUrl?: string;
       destination?: 'feed' | 'story' | 'both';
       allowComments?: boolean;
       allowDuet?: boolean;
@@ -1069,11 +1103,21 @@ export class ApiClient {
     imageUrl?: string;
     audioUrl?: string;
     audioDuration?: number;
+    replyToId?: string;
+    replyToText?: string;
+    replyToSenderName?: string;
   }) {
     return this.request<any>('/messages', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  public async toggleMessageLike(messageId: string) {
+    return this.request<{ id: string; liked: boolean; likesCount: number }>(
+      `/messages/${encodeURIComponent(messageId)}/like`,
+      { method: 'POST' },
+    );
   }
 
   public async markConversationRead(conversationId: string) {

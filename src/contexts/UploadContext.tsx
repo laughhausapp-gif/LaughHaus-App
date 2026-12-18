@@ -24,6 +24,7 @@ export interface ActiveUploadTask {
     kind: 'video' | 'photo';
     edit?: any;
   };
+  thumbnail?: string | null;
   caption: string;
   destination: Destination;
   location?: string | null;
@@ -45,6 +46,7 @@ interface UploadContextValue {
   preUploadVideo: (src: string) => void;
   startUpload: (params: {
     media: { src: string; kind: 'video' | 'photo'; edit?: any };
+    thumbnail?: string | null;
     caption: string;
     destination: Destination;
     location?: string | null;
@@ -66,9 +68,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
   // Keep a ref of cancelled task IDs to prevent publishing if cancelled in-flight
   const cancelledIdsRef = useRef<Set<string>>(new Set());
-  // Keep resumable checkpoints per task (already compressed file & already uploaded Cloudflare videoId)
+  // Keep resumable checkpoints per task (already compressed file, uploaded cover, & uploaded Cloudflare videoId)
   const checkpointsRef = useRef<
-    Map<string, { compressedSrc?: string; cfResult?: { videoId: string; streamId: string } }>
+    Map<string, { compressedSrc?: string; thumbnailUrl?: string; cfResult?: { videoId: string; streamId: string } }>
   >(new Map());
   // Keep auto-dismiss timers so tapping Retry cancels any pending dismissal
   const dismissTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -172,6 +174,32 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           checkpointsRef.current.get(task.id)?.cfResult || null;
         let publishedVideoId: string | null = cfResult?.videoId || null;
 
+        // Upload custom video cover/thumbnail if user selected one
+        let uploadedThumbnailUrl: string | undefined = checkpointsRef.current.get(task.id)?.thumbnailUrl;
+        if (!uploadedThumbnailUrl && task.thumbnail) {
+          if (
+            task.thumbnail.startsWith('http://') ||
+            task.thumbnail.startsWith('https://') ||
+            task.thumbnail.startsWith('/media/')
+          ) {
+            uploadedThumbnailUrl = task.thumbnail;
+          } else {
+            try {
+              updateTask(task.id, { statusText: 'Uploading cover image...' });
+              const thumbRes = await api.uploadThumbnail(task.thumbnail);
+              if (thumbRes?.url) {
+                uploadedThumbnailUrl = thumbRes.url;
+                checkpointsRef.current.set(task.id, {
+                  ...checkpointsRef.current.get(task.id),
+                  thumbnailUrl: thumbRes.url,
+                });
+              }
+            } catch (thumbErr) {
+              console.warn('Custom thumbnail upload failed, falling back to default:', thumbErr);
+            }
+          }
+        }
+
         // Check if pre-upload for this exact video is already running or finished!
         if (!cfResult && preUploadRef.current && preUploadRef.current.src === task.media.src) {
           updateTask(task.id, {
@@ -262,6 +290,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
               mentions: combinedMentions,
               mediaEdit: combinedMediaEdit,
               duration: task.media.edit?.duration,
+              thumbnailUrl: uploadedThumbnailUrl,
               allowComments: task.permissions['Allow comments'],
               allowDuet: task.permissions['Allow Duet'],
               allowStitch: task.permissions['Allow Stitch'],
@@ -288,6 +317,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             categories: task.categories,
             mentions: combinedMentions,
             mediaEdit: combinedMediaEdit,
+            thumbnailUrl: uploadedThumbnailUrl,
             soundTitle: task.media.edit?.soundTitle,
             soundAuthor: task.media.edit?.soundAuthor,
             soundId: task.media.edit?.soundId,
@@ -404,6 +434,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const startUpload = useCallback(
     (params: {
       media: { src: string; kind: 'video' | 'photo'; edit?: any };
+      thumbnail?: string | null;
       caption: string;
       destination: Destination;
       location?: string | null;
@@ -415,6 +446,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       const newTask: ActiveUploadTask = {
         id: taskId,
         media: params.media,
+        thumbnail: params.thumbnail,
         caption: params.caption,
         destination: params.destination,
         location: params.location,

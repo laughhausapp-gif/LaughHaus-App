@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,7 @@ import {
   TextInput,
   StyleSheet,
 } from 'react-native';
-import { Plus, Trash2 } from 'lucide-react-native';
+import { Minus, Plus, Trash2 } from 'lucide-react-native';
 import { MediaEditApi } from '../../hooks/useMediaEdit';
 import { mediaEffects, mediaFilters, textColors, textStyles, defaultEdit } from '../../data/mediaFilters';
 import { MediaCanvas } from './MediaCanvas';
@@ -33,6 +33,25 @@ export function MediaToolPanel({ src, api, panel, tone = 'light', thumbnail }: M
   const [newText, setNewText] = useState('');
   const [activeStyle, setActiveStyle] = useState<TextStyle>('Classic');
   const [activeColor, setActiveColor] = useState(textColors[0]);
+  const [activeSize, setActiveSize] = useState(24);
+
+  const selectedTextLayer = api.edit.texts.find((t) => t.id === api.selectedText);
+
+  useEffect(() => {
+    if (selectedTextLayer) {
+      setActiveStyle(selectedTextLayer.style);
+      setActiveColor(selectedTextLayer.color);
+      setActiveSize(selectedTextLayer.size || 24);
+    }
+  }, [selectedTextLayer?.id, selectedTextLayer?.style, selectedTextLayer?.color, selectedTextLayer?.size]);
+
+  const applyTextSize = (nextSize: number) => {
+    const clamped = Math.max(14, Math.min(52, Math.round(nextSize)));
+    setActiveSize(clamped);
+    if (selectedTextLayer) {
+      api.updateText(selectedTextLayer.id, { size: clamped });
+    }
+  };
 
   if (panel === 'Filters') {
     return (
@@ -167,8 +186,6 @@ export function MediaToolPanel({ src, api, panel, tone = 'light', thumbnail }: M
   }
 
   // Text Panel
-  const selectedTextLayer = api.edit.texts.find((t) => t.id === api.selectedText);
-
   return (
     <View style={styles.textPanelContainer}>
       <View style={styles.textInputRow}>
@@ -192,7 +209,7 @@ export function MediaToolPanel({ src, api, panel, tone = 'light', thumbnail }: M
               text: newText.trim(),
               style: activeStyle,
               color: activeColor,
-              size: 24,
+              size: activeSize,
             });
             setNewText('');
           }}
@@ -205,6 +222,63 @@ export function MediaToolPanel({ src, api, panel, tone = 'light', thumbnail }: M
         >
           <Plus size={18} color={newText.trim() ? '#ffffff' : labelMuted} />
         </Pressable>
+      </View>
+
+      {/* Text Size Controls */}
+      <View style={styles.sizeControlRow}>
+        <Text style={[styles.sizeLabel, { color: labelMuted }]}>Size</Text>
+        <Pressable
+          onPress={() => applyTextSize(activeSize - 2)}
+          style={[
+            styles.sizeStepBtn,
+            { backgroundColor: dark ? 'rgba(255,255,255,0.12)' : colors.surface2 },
+          ]}
+          hitSlop={6}
+        >
+          <Minus size={14} color={labelStrong} />
+        </Pressable>
+        <View style={styles.sizePresetsRow}>
+          {[
+            { label: 'S', value: 16 },
+            { label: 'M', value: 24 },
+            { label: 'L', value: 34 },
+            { label: 'XL', value: 44 },
+          ].map((preset) => {
+            const isActive = Math.abs(activeSize - preset.value) <= 3;
+            return (
+              <Pressable
+                key={preset.label}
+                onPress={() => applyTextSize(preset.value)}
+                style={[
+                  styles.sizePresetPill,
+                  isActive
+                    ? { backgroundColor: colors.brand }
+                    : { backgroundColor: dark ? 'rgba(255,255,255,0.1)' : colors.surface2 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sizePresetText,
+                    { color: isActive ? '#ffffff' : labelStrong },
+                  ]}
+                >
+                  {preset.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Pressable
+          onPress={() => applyTextSize(activeSize + 2)}
+          style={[
+            styles.sizeStepBtn,
+            { backgroundColor: dark ? 'rgba(255,255,255,0.12)' : colors.surface2 },
+          ]}
+          hitSlop={6}
+        >
+          <Plus size={14} color={labelStrong} />
+        </Pressable>
+        <Text style={[styles.sizeValueText, { color: labelMuted }]}>{activeSize}pt</Text>
       </View>
 
       {/* Style & Color pickers */}
@@ -338,6 +412,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  sizeControlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sizeLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  sizeStepBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sizePresetsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    justifyContent: 'center',
+  },
+  sizePresetPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  sizePresetText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  sizeValueText: {
+    fontSize: 11,
+    fontWeight: '600',
+    minWidth: 32,
+    textAlign: 'right',
   },
   textInput: {
     flex: 1,

@@ -16,7 +16,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import {
   ChevronLeft,
-  Mail,
+  User,
   Lock,
   Eye,
   EyeOff,
@@ -290,17 +290,19 @@ export default function LoginScreen() {
               ) : (
                 <>
                   <View style={[styles.inputField, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-                    <Mail size={18} color={colors.muted} />
+                    <User size={18} color={colors.muted} />
                     <TextInput
-                      placeholder="Email address"
+                      placeholder="Email or username (@handle)"
                       placeholderTextColor={colors.muted}
                       value={email}
                       onChangeText={(t) => {
                         setEmail(t);
                         if (error) setError(null);
                       }}
-                      keyboardType="email-address"
+                      keyboardType="default"
                       autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="username"
                       style={[styles.input, { color: colors.ink }]}
                     />
                   </View>

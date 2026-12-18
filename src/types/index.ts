@@ -102,6 +102,11 @@ export interface Message {
   time: string;
   mine: boolean;
   reaction?: string;
+  liked?: boolean;
+  likesCount?: number;
+  replyToId?: string | null;
+  replyToText?: string | null;
+  replyToSenderName?: string | null;
 }
 
 export type ActivityType =

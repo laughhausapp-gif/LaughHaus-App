@@ -105,19 +105,41 @@ export default function EditorScreen() {
   );
   const { toast } = useApp();
   const params = useLocalSearchParams<{
+    draftId?: string;
     src?: string;
+    thumbnail?: string;
     filter?: string;
     effect?: string;
     kind?: 'video' | 'photo';
     duration?: string;
+    texts?: string;
+    adjustments?: string;
+    aspectRatio?: string;
     soundId?: string;
     soundTitle?: string;
     soundAuthor?: string;
   }>();
 
+  let initialTexts: any[] | undefined;
+  if (params.texts) {
+    try {
+      const parsed = JSON.parse(params.texts);
+      if (Array.isArray(parsed)) initialTexts = parsed;
+    } catch {}
+  }
+
+  let initialAdjust: any | undefined;
+  if (params.adjustments) {
+    try {
+      initialAdjust = JSON.parse(params.adjustments);
+    } catch {}
+  }
+
   const api = useMediaEdit({
     filter: params.filter || 'Original',
     effect: (params.effect as EffectId) || 'none',
+    ...(initialTexts ? { texts: initialTexts } : {}),
+    ...(initialAdjust ? { adjust: initialAdjust } : {}),
   });
 
   const [tool, setTool] = useState<Tool>('Filters');
@@ -130,7 +152,7 @@ export default function EditorScreen() {
   });
   const [selected, setSelected] = useState(0);
   const [trim, setTrim] = useState<Record<string, [number, number]>>({});
-  const [ratio, setRatio] = useState('Original');
+  const [ratio, setRatio] = useState(params.aspectRatio || 'Original');
   const [rotation, setRotation] = useState(0);
   const [speed, setSpeed] = useState('1x');
   const [voice, setVoice] = useState<'idle' | 'recording' | 'done'>('idle');
@@ -248,11 +270,13 @@ export default function EditorScreen() {
         ? firstThumb.uri
         : undefined;
 
-    router.push({
+    const navMethod = params.draftId ? router.replace : router.push;
+    navMethod({
       pathname: '/post',
       params: {
+        draftId: params.draftId,
         src: firstSrc,
-        thumbnail: thumbUri,
+        thumbnail: params.thumbnail || thumbUri,
         kind: isPhoto ? 'photo' : 'video',
         filter: api.edit.filter,
         effect: api.edit.effect,
@@ -264,7 +288,7 @@ export default function EditorScreen() {
         soundAuthor: params.soundAuthor,
         aspectRatio: ratio,
       },
-    });
+    } as any);
   };
 
   const selectTool = (label: Tool) => {

@@ -191,6 +191,18 @@ export default function CreatorStudioScreen() {
                       {new Date(draft.updatedAt).toLocaleDateString()}
                     </Text>
                   </View>
+                  <View
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 12,
+                      backgroundColor: colors.brand,
+                    }}
+                  >
+                    <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: '700' }}>
+                      Continue
+                    </Text>
+                  </View>
                   <Pressable
                     onPress={(e) => {
                       e.stopPropagation();

@@ -15,6 +15,8 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   AtSign,
@@ -23,6 +25,7 @@ import {
   CircleDashed,
   Globe,
   Hash,
+  ImagePlus,
   Layers,
   LayoutGrid,
   MapPin,
@@ -166,6 +169,9 @@ export default function PostCreateScreen() {
   };
 
   const [caption, setCaption] = useState('');
+  const [customThumbnail, setCustomThumbnail] = useState<string | undefined>(
+    params.thumbnail || undefined
+  );
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({
     'Allow comments': true,
@@ -217,6 +223,9 @@ export default function PostCreateScreen() {
       }
       if (draft.permissions) {
         setPermissions((prev) => ({ ...prev, ...draft.permissions }));
+      }
+      if (draft.thumbnail) {
+        setCustomThumbnail(draft.thumbnail);
       }
     }).catch(() => {});
     return () => {
@@ -292,12 +301,63 @@ export default function PostCreateScreen() {
     };
   }, [locationModalOpen, locationSearchQuery]);
 
+  const handlePickThumbnail = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        toast('Please allow photo library access to pick a cover image');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [9, 16],
+        quality: 0.85,
+      });
+      if (!res.canceled && res.assets?.[0]?.uri) {
+        setCustomThumbnail(res.assets[0].uri);
+        toast('Video cover selected');
+      }
+    } catch {
+      toast('Could not open photo library');
+    }
+  };
+
+  const handleOpenEditor = () => {
+    Keyboard.dismiss();
+    if (params.draftId) {
+      router.push({
+        pathname: '/editor',
+        params: {
+          draftId: params.draftId,
+          src: media.src,
+          thumbnail: customThumbnail || '',
+          kind: media.kind,
+          filter: media.edit.filter || 'Original',
+          effect: media.edit.effect || 'none',
+          texts:
+            media.edit.texts && media.edit.texts.length > 0
+              ? JSON.stringify(media.edit.texts)
+              : undefined,
+          adjustments: media.edit.adjust ? JSON.stringify(media.edit.adjust) : undefined,
+          aspectRatio: media.edit.ratio,
+          soundId: media.edit.soundId,
+          soundTitle: media.edit.soundTitle,
+          soundAuthor: media.edit.soundAuthor,
+        },
+      } as any);
+      return;
+    }
+    router.back();
+  };
+
   // Start compressing & uploading video in the background while the user writes their caption
   useEffect(() => {
-    if (media.kind === 'video' && media.src) {
+    if (!params.draftId && media.kind === 'video' && media.src) {
       preUploadVideo(media.src);
     }
-  }, [media.kind, media.src, preUploadVideo]);
+  }, [params.draftId, media.kind, media.src, preUploadVideo]);
 
   // Fetch users when tag modal is open
   useEffect(() => {
@@ -368,6 +428,7 @@ export default function PostCreateScreen() {
     // Launch background upload task
     startUpload({
       media,
+      thumbnail: media.kind === 'video' ? customThumbnail : undefined,
       caption,
       destination: target,
       location,
@@ -402,7 +463,7 @@ export default function PostCreateScreen() {
       await saveDraft({
         id: params.draftId,
         src: media.src,
-        thumbnail: params.thumbnail,
+        thumbnail: customThumbnail || params.thumbnail,
         kind: media.kind,
         caption,
         location,
@@ -458,7 +519,9 @@ export default function PostCreateScreen() {
         >
           <X size={22} color={colors.ink} />
         </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.ink }]}>New post</Text>
+        <Text style={[styles.headerTitle, { color: colors.ink }]}>
+          {params.draftId ? 'Edit draft' : 'New post'}
+        </Text>
         <View style={styles.headerRight}>
           {isKeyboardVisible ? (
             <Pressable
@@ -509,25 +572,58 @@ export default function PostCreateScreen() {
                 onChangeText={setCaption}
                 style={[styles.captionInput, { color: colors.ink }]}
               />
-              <Pressable
-                onPress={() => router.back()}
-                style={[styles.thumbPreviewBox, { backgroundColor: colors.surface2 }]}
-              >
-                <MediaCanvas
-                  src={media.src}
-                  edit={media.edit}
-                  style={{ width: '100%', height: '100%' }}
-                  textScale={0.25}
-                  isThumbnail={true}
-                  thumbnail={params.thumbnail}
-                  muted={true}
-                />
-                <View style={styles.editBadge}>
-                  <Text style={styles.editBadgeText}>
-                    {media.kind === 'photo' ? 'Edit photo' : 'Edit video'}
-                  </Text>
-                </View>
-              </Pressable>
+              <View style={styles.thumbColumn}>
+                <Pressable
+                  onPress={handleOpenEditor}
+                  style={[styles.thumbPreviewBox, { backgroundColor: colors.surface2 }]}
+                >
+                  {media.kind === 'video' && customThumbnail ? (
+                    <Image
+                      source={{ uri: customThumbnail }}
+                      style={{ width: '100%', height: '100%' }}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <MediaCanvas
+                      src={media.src}
+                      edit={media.edit}
+                      style={{ width: '100%', height: '100%' }}
+                      textScale={0.25}
+                      isThumbnail={true}
+                      thumbnail={customThumbnail}
+                      muted={true}
+                    />
+                  )}
+                  <View style={styles.editBadge}>
+                    <Text style={styles.editBadgeText}>
+                      {media.kind === 'photo' ? 'Edit photo' : 'Edit video'}
+                    </Text>
+                  </View>
+                </Pressable>
+                {media.kind === 'video' && (
+                  <View style={styles.coverActionsRow}>
+                    <Pressable
+                      onPress={handlePickThumbnail}
+                      style={[styles.coverBtn, { backgroundColor: colors.surface2 }]}
+                    >
+                      <ImagePlus size={12} color={colors.brand} />
+                      <Text style={[styles.coverBtnText, { color: colors.ink }]} numberOfLines={1}>
+                        {customThumbnail ? 'Change cover' : 'Select cover'}
+                      </Text>
+                    </Pressable>
+                    {customThumbnail && (
+                      <Pressable
+                        onPress={() => setCustomThumbnail(undefined)}
+                        hitSlop={6}
+                        style={[styles.coverClearBtn, { backgroundColor: colors.surface2 }]}
+                        accessibilityLabel="Remove custom cover"
+                      >
+                        <X size={12} color={colors.muted} />
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+              </View>
             </View>
 
             {/* Quick Tag Pills */}
@@ -1040,12 +1136,43 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
     lineHeight: 20,
   },
+  thumbColumn: {
+    alignItems: 'center',
+    gap: 6,
+  },
   thumbPreviewBox: {
     width: 96,
     height: 128,
     borderRadius: 12,
     overflow: 'hidden',
     position: 'relative',
+  },
+  coverActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    width: 96,
+  },
+  coverBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+  },
+  coverBtnText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  coverClearBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   editBadge: {
     position: 'absolute',

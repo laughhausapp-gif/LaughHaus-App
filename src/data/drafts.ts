@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
+import { ensureReadableLocalFile, normalizeLocalMediaUri } from '../services/api/client';
 
 const DRAFTS_STORAGE_KEY = '@laughhaus_drafts_v1';
 
@@ -32,12 +33,13 @@ async function persistDraftFile(uri: string, draftId: string, ext: string): Prom
   if (!uri || uri.startsWith('http://') || uri.startsWith('https://') || uri.startsWith('data:')) {
     return uri;
   }
+  const normalized = normalizeLocalMediaUri(uri);
   const baseDir = FileSystem.documentDirectory;
-  if (!baseDir) return uri;
+  if (!baseDir) return normalized;
 
   const draftsDir = `${baseDir}drafts/`;
-  if (uri.startsWith(draftsDir)) {
-    return uri;
+  if (normalized.startsWith(draftsDir)) {
+    return normalized;
   }
 
   try {
@@ -45,12 +47,13 @@ async function persistDraftFile(uri: string, draftId: string, ext: string): Prom
     if (!dirInfo.exists) {
       await FileSystem.makeDirectoryAsync(draftsDir, { intermediates: true });
     }
+    const readableSrc = await ensureReadableLocalFile(normalized, ext);
     const targetUri = `${draftsDir}${draftId}_${Date.now()}.${ext}`;
-    await FileSystem.copyAsync({ from: uri, to: targetUri });
+    await FileSystem.copyAsync({ from: readableSrc, to: targetUri });
     return targetUri;
   } catch (err) {
     console.warn('Could not copy draft media to persistent storage:', err);
-    return uri;
+    return normalized;
   }
 }
 
